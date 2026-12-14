@@ -7,6 +7,7 @@ Base: 967e56b (= origin/master); delivery: one commit, push to master; checks: p
 - S2: "el punto 3 lo del RADA lo sacamos de un shp y ese SHP esta aqui "D:\Datos\OneDrive - Autoridad Nacional del Agua\MDD 2026\AAA\SHP\New folder" Revisa bien eso 16 puntos comparando con el SHP que te estoy dando hoy."
 - S3: RADA answer: "Cargarlos a la BD y regenerar RADA". The option text was: "Como en noviembre: respaldo de geo.rada, importar solo lo nuevo y regenerar rada_fuente.json. Antes confirmo con vos qué base usar."
 - S4: Git answer: "Commit y push a GitHub (master)". Then: "actualiza rada mas y luego un commit".
+- S5: "haber la base de datos de produccion esta en el .67 el de pruebas es la .66 osea esta maquina si desas hago un restore de la .67 a la .66 para que coincidan los datos o mejor parecer indicame tu". Decision: "Hacela vos desde esta PC". The option text was: "Necesito la IP completa de la .67 y tu OK para escribir en producción (si Sisgeoalfa de esta PC puede conectarse). Mismo proceso: simulación, respaldo, importación y verificación."
 
 ## Tasks
 - T1 | S1 | inline | done | Per-ID diffs; 3 layers copied to web+www, sha-identical to the export | commit: pending (T4)
@@ -14,6 +15,8 @@ Base: 967e56b (= origin/master); delivery: one commit, push to master; checks: p
 - T3 | S3 | DB preflight (L6); backup and insert-only import into this PC's DB (L8-L9) | done | Risk: item 1 (stored-data import)
 - T4 | S3 | Regenerate only RADA, verify by ID against the before export and the SHP, copy RADA to web+www (L9) | done; independent verification unavailable (L10)
 - T5 | S4 | one commit containing this document, pushed non-force to remote master after RDD was disabled for this clone (L11); the final remote hash is recorded in Engram and in the final report | done
+- T6 | S5 | Load the SHP into production (.67) from this PC: derive the .67 address from this PC's .66, take a read-only export as backup, require production RADA to equal the analyzed export, run the insert-only import (27 expected), verify against the published visor | done (L13) | Risk: item 1 (production stored-data import)
+- T7 | S5 | The user restores .67 -> .66 after T6, so the test DB mirrors production | pending (user)
 
 ## Log
 - L1: "en que nos quedamos en este proyecto y revisa si hay geojson nuevos para actualizar el visor ojo solo indicame no quiero que toques codigo ni git hastaque yo te confirme"
@@ -65,3 +68,14 @@ Base: 967e56b (= origin/master); delivery: one commit, push to master; checks: p
   - Native START stopped at preflight with lens_context_budget_exceeded. No authority was created.
   - Each large data file alone exceeds the reviewer context budget, so splitting into smaller commits cannot help.
   - User decision: "Desactivar RDD en este repo y hacer push". Ran `gentle-ai review mode disable --scope clone`; delivery now follows ordinary repository policy.
+- L12: The user explained that production is the .67 host and the test DB is .66 (this PC).
+  - Recommendation given: load the SHP into production first, then restore .67 -> .66. Restoring first would erase the 27 rows from .66 while production still lacks them.
+  - User chose "Hacela vos desde esta PC".
+  - The .67 address is derived from this PC's .66 address. The read-only export from it must equal the 12:58 export's RADA before any write.
+  - Backup and evidence go to backups/rada-monthly-2026-12/prod-before, prod-import-log.txt and prod-after.
+- L13: T6 evidence (gated background job).
+  - The read-only export from production (.67) matched the 12:58 export byte for byte in all 4 layers, which confirms .67 is the export source. That export is the backup (prod-before).
+  - Import into production: 2831 existing (1939 unique archivos), 2828 read, 27 new, 2801 skipped, 0 errors.
+  - After the import: 2858 rows; all 2831 previous rows unchanged; 27 new rows with ids 5575-5601, the same ids as in the published visor.
+  - Production RADA content equals the published visor RADA. The files differ only in feature order from position 2830; sorted by id_rada they are identical. No new commit is needed.
+  - T7 (restore .67 -> .66) is safe now and is left to the user.
