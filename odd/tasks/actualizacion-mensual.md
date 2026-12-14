@@ -13,7 +13,7 @@ Branch: feat/actualizacion-mensual (local work-unit commits; push is the user's 
 - T2 | S2 | Production export runner: spawn the Sisgeoalfa generator with DB_HOST into a temp dir; validate the four layers | inline | done (L5)
 - T3 | S4 | RADA SHP check with tests: parse SHP/DBF; list SHP rows missing from production by Archivo + coordinates | inline | library done (L4); report wiring in T4
 - T4 | S1-S4 | CLI scripts/actualizar-visor.js: report by default, --aplicar copies, removals need --aceptar-bajas, never git; npm script and docs | inline | done (L5)
-- T5 | S1-S4 | Read-only end-to-end run against .67 in report mode, plus verification | inline + verify | pending
+- T5 | S1-S4 | Read-only end-to-end run against .67 in report mode, plus verification | inline + verify | done (L6); independent verification pending until the helper agents use Anthropic
 
 ## Log
 - L1: "Este proyecto ya no lo utilizara OpenAI lo utilizara Anthropic ai que hazte dueño del proyecto dime ahora que sigue para mi visor??" The user then chose "Automatizar la actualización mensual" from the proposed roadmap.
@@ -39,3 +39,11 @@ Branch: feat/actualizacion-mensual (local work-unit commits; push is the user's 
   - They also check that published files stay untouched when nothing should be copied, that the generator gets DB_HOST, a temp output dir and the Sisgeoalfa cwd, and that the temp dir is removed.
   - `npm run actualizar -- --help` exits 0. Docs are in scripts/README.md.
   - Slice 2 (command, tests, docs) goes beyond about 400 lines because the end-to-end tests spell out exact outputs. It is kept as one behavior unit.
+  - Commit: fa04e28.
+- L6: T5 evidence. Ran `npm run actualizar -- --host <.67>` in report mode against production. It exited 0.
+  - All four layers came back unchanged: faja_poligono 432, faja_hito 6829, uso_temporal 133, rada_fuente 2858.
+  - The SHP check reported 2828 points, of which 4 have the same archivo with other coordinates: 59-RA-0232-2004-02, 59-RA-0192-2010-02, 59-RA-0004-2024-04.pdf and 64-RA-0178-2013-02. The command classified them as ones the importer skips.
+  - Final line: "El visor ya está al día." git status shows only the untracked aaamdd/.
+  - RDD is off for this clone, so no native assessment applies.
+  - Independent gentle-ai-verify stays pending until the user switches the helper agents to Anthropic with /gentle:profiles.
+  - Risk: none. The command is new; it copies data files only with --aplicar, refuses removals without --aceptar-bajas, and never writes to git or the database. 20 tests cover it.
