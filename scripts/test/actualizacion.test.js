@@ -6,7 +6,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 
 const {
@@ -14,70 +13,11 @@ const {
     resumirRangos,
     leerPuntosShp,
     puntosShpFaltantes,
+    clasificarFaltantes,
     evaluarAplicacion,
     copiarCapas,
 } = require('../lib/actualizacion');
-
-function punto(id, x, y, extra = {}) {
-    return {
-        type: 'Feature',
-        properties: { id, ...extra },
-        geometry: { type: 'Point', coordinates: [x, y] },
-    };
-}
-
-function coleccion(features) {
-    return { type: 'FeatureCollection', features };
-}
-
-function carpetaTemporal(prefijo) {
-    return fs.mkdtempSync(path.join(os.tmpdir(), prefijo));
-}
-
-// Escribe un shapefile de puntos mínimo (.shp, .dbf y .cpg) para las pruebas.
-function escribirShpDePuntos(rutaBase, campos, registros) {
-    const n = registros.length;
-    const shp = Buffer.alloc(100 + n * 28);
-    shp.writeInt32BE(9994, 0);
-    shp.writeInt32BE(shp.length / 2, 24);
-    shp.writeInt32LE(1000, 28);
-    shp.writeInt32LE(1, 32);
-    registros.forEach((r, i) => {
-        const o = 100 + i * 28;
-        shp.writeInt32BE(i + 1, o);
-        shp.writeInt32BE(10, o + 4);
-        shp.writeInt32LE(1, o + 8);
-        shp.writeDoubleLE(r.x, o + 12);
-        shp.writeDoubleLE(r.y, o + 20);
-    });
-    fs.writeFileSync(rutaBase + '.shp', shp);
-
-    const largoRegistro = 1 + campos.reduce((s, c) => s + c.largo, 0);
-    const largoCabecera = 32 + 32 * campos.length + 1;
-    const dbf = Buffer.alloc(largoCabecera + n * largoRegistro + 1, 0x20);
-    dbf.fill(0, 0, largoCabecera);
-    dbf[0] = 0x03;
-    dbf.writeUInt32LE(n, 4);
-    dbf.writeUInt16LE(largoCabecera, 8);
-    dbf.writeUInt16LE(largoRegistro, 10);
-    campos.forEach((c, k) => {
-        const o = 32 + k * 32;
-        dbf.write(c.nombre, o, 'latin1');
-        dbf[o + 11] = 'C'.charCodeAt(0);
-        dbf[o + 16] = c.largo;
-    });
-    dbf[largoCabecera - 1] = 0x0d;
-    registros.forEach((r, i) => {
-        let o = largoCabecera + i * largoRegistro + 1;
-        for (const c of campos) {
-            Buffer.from(r.valores[c.nombre] || '', 'utf8').copy(dbf, o);
-            o += c.largo;
-        }
-    });
-    dbf[dbf.length - 1] = 0x1a;
-    fs.writeFileSync(rutaBase + '.dbf', dbf);
-    fs.writeFileSync(rutaBase + '.cpg', 'UTF-8');
-}
+const { punto, coleccion, carpetaTemporal, escribirShpDePuntos } = require('./ayudantes');
 
 test('compararCapa detecta altas, bajas y cambios de campos y de geometría', () => {
     const publicada = coleccion([
@@ -179,6 +119,18 @@ test('puntosShpFaltantes lista los puntos del SHP que producción no tiene', () 
         { archivo: '', x: -69.5, y: -12.5, atributos: {} },
     ];
     assert.deepEqual(puntosShpFaltantes(shp, rada), [shp[1], shp[2], shp[3]]);
+});
+
+test('clasificarFaltantes separa los puntos nuevos de los que tienen otra coordenada', () => {
+    const rada = coleccion([punto(11, -69.2, -12.2, { archivo: 'B.pdf' })]);
+    const faltantes = [
+        { archivo: 'B.pdf', x: -69.3, y: -12.2, atributos: {} },
+        { archivo: 'C.pdf', x: -69.4, y: -12.4, atributos: {} },
+    ];
+    assert.deepEqual(clasificarFaltantes(faltantes, rada), {
+        nuevos: [faltantes[1]],
+        otraCoordenada: [faltantes[0]],
+    });
 });
 
 test('evaluarAplicacion frena la copia si hay bajas sin --aceptar-bajas', () => {

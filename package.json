@@ -4,6 +4,7 @@
   "description": "Visor GIS ANA Madre de Dios",
   "scripts": {
     "start": "node server.js",
+    "actualizar": "node scripts/actualizar-visor.js",
     "test": "node --test \"scripts/test/*.test.js\"",
     "cap:copy": "npx cap copy",
     "cap:sync": "npx cap sync",

@@ -10,9 +10,9 @@ Branch: feat/actualizacion-mensual (local work-unit commits; push is the user's 
 
 ## Tasks
 - T1 | S1, S3 | Comparison module with tests: per-ID diff (added, removed, changed fields, geometry), web/www consistency, removal guard | inline | done (L4)
-- T2 | S2 | Production export runner: spawn the Sisgeoalfa generator with DB_HOST into a temp dir; validate the four layers | inline | pending
+- T2 | S2 | Production export runner: spawn the Sisgeoalfa generator with DB_HOST into a temp dir; validate the four layers | inline | done (L5)
 - T3 | S4 | RADA SHP check with tests: parse SHP/DBF; list SHP rows missing from production by Archivo + coordinates | inline | library done (L4); report wiring in T4
-- T4 | S1-S4 | CLI scripts/actualizar-visor.js: report by default, --aplicar copies, removals need --aceptar-bajas, never git; npm script and docs | inline | pending
+- T4 | S1-S4 | CLI scripts/actualizar-visor.js: report by default, --aplicar copies, removals need --aceptar-bajas, never git; npm script and docs | inline | done (L5)
 - T5 | S1-S4 | Read-only end-to-end run against .67 in report mode, plus verification | inline + verify | pending
 
 ## Log
@@ -31,3 +31,11 @@ Branch: feat/actualizacion-mensual (local work-unit commits; push is the user's 
   - GREEN: 8/8 tests pass: compararCapa x3, resumirRangos, leerPuntosShp, puntosShpFaltantes, evaluarAplicacion, copiarCapas.
   - Real data: the real RADA.shp reads 2828 points, none without archivo. Against the published RADA (2858, equal to production), only the 4 known old records with other coordinates are missing.
   - Node 24 does not run a directory passed to `node --test`, so `npm test` uses the glob "scripts/test/*.test.js".
+  - Slice 1 ends at commit 37e88ee (library and tests). Together with the earlier docs commit 03618d1 it reached 481 authored lines; choose the delivery shape when publishing.
+- L5: T2/T4 evidence.
+  - RED: the 11 new end-to-end tests failed with MODULE_NOT_FOUND for scripts/actualizar-visor.js, and the clasificarFaltantes test failed with "clasificarFaltantes is not a function".
+  - GREEN: 20/20 tests pass: 9 library and 11 end-to-end. The end-to-end tests use a fake generator in temp dirs.
+  - They assert exact stdout, stderr and exit codes for: missing host; report only; --aplicar copying only changed layers to web and www; refusal on removals with exit 2; --aceptar-bajas; generator failure; VISOR_DB_HOST; no changes; missing SHP; --help; unknown option.
+  - They also check that published files stay untouched when nothing should be copied, that the generator gets DB_HOST, a temp output dir and the Sisgeoalfa cwd, and that the temp dir is removed.
+  - `npm run actualizar -- --help` exits 0. Docs are in scripts/README.md.
+  - Slice 2 (command, tests, docs) goes beyond about 400 lines because the end-to-end tests spell out exact outputs. It is kept as one behavior unit.

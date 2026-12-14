@@ -168,6 +168,17 @@ function puntosShpFaltantes(puntosShp, rada, tolerancia = 1e-6) {
     });
 }
 
+// Separa los puntos faltantes: los de un archivo que producción no tiene (el importador
+// de Sisgeoalfa los cargaría) y los de un archivo que ya existe con otra coordenada
+// (el importador los salta, hay que corregirlos a mano).
+function clasificarFaltantes(faltantes, rada) {
+    const archivos = new Set(rada.features.map((f) => f.properties && f.properties.archivo).filter(Boolean));
+    return {
+        nuevos: faltantes.filter((p) => !archivos.has(p.archivo)),
+        otraCoordenada: faltantes.filter((p) => archivos.has(p.archivo)),
+    };
+}
+
 // Decide si se puede copiar: las bajas solo se aceptan con permiso explícito.
 function evaluarAplicacion(comparaciones, { aceptarBajas = false } = {}) {
     const capasConBajas = Object.entries(comparaciones)
@@ -200,6 +211,7 @@ module.exports = {
     resumirRangos,
     leerPuntosShp,
     puntosShpFaltantes,
+    clasificarFaltantes,
     evaluarAplicacion,
     copiarCapas,
 };
