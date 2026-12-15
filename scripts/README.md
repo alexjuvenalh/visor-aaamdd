@@ -115,3 +115,15 @@ En los dos casos el reporte ya quedó impreso y el comando termina con código 1
 ## Pruebas
 
 `npm test` corre las pruebas con un generador falso, así que no necesita la base.
+
+## Verificar una publicación de la app (`npm run verificar-release`)
+
+Antes de subir una APK nueva, `npm run verificar-release` comprueba:
+
+- que `apk/app-release.apk` sea la APK compilada;
+- que esté firmada con la llave oficial;
+- que su versión coincida con `android/app/build.gradle`;
+- que `instalar.html` (web y www) muestre esa versión, el SHA-256 de la APK y la huella oficial;
+- que la llave no esté en git.
+
+No modifica nada. Necesita Java y el SDK de Android. El paso a paso para publicar y la regla de la llave de firma están en `android/README.md`.

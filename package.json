@@ -5,6 +5,7 @@
   "scripts": {
     "start": "node server.js",
     "actualizar": "node scripts/actualizar-visor.js",
+    "verificar-release": "node scripts/verificar-release.js",
     "test": "node --test \"scripts/test/*.test.js\"",
     "cap:copy": "npx cap copy",
     "cap:sync": "npx cap sync",
