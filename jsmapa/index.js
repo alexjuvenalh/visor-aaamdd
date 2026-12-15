@@ -41,6 +41,15 @@
         AppState.map = map;
         window.map = map;
 
+        // Los nombres de los hitos se muestran solo de cerca: desde este zoom, el
+        // contenedor del mapa lleva una clase que los hace visibles (ver estilosmapa.css).
+        var ZOOM_NOMBRES_HITOS = 15;
+        function actualizarNombresHitos() {
+            map.getContainer().classList.toggle('mostrar-nombres-hitos', map.getZoom() >= ZOOM_NOMBRES_HITOS);
+        }
+        map.on('zoomend', actualizarNombresHitos);
+        actualizarNombresHitos();
+
         // ============================================
         // ESTILOS
         // ============================================
@@ -429,7 +438,19 @@
                     pointToLayer: function(feature, latlng) {
                         return L.circleMarker(latlng, pointStyle);
                     },
-                    onEachFeature: popupHitoFaja
+                    onEachFeature: function(feature, layer) {
+                        popupHitoFaja(feature, layer);
+                        // Nombre fijo arriba del punto (campo "hito"); solo se ve de cerca.
+                        var nombre = feature.properties && feature.properties.hito;
+                        if (nombre) {
+                            layer.bindTooltip(sanitize(String(nombre)), {
+                                permanent: true,
+                                direction: 'top',
+                                offset: [0, -7],
+                                className: 'hito-label'
+                            });
+                        }
+                    }
                 });
                 var cluster = L.markerClusterGroup({
                     maxClusterRadius: 50, spiderfyOnMaxZoom: true,
