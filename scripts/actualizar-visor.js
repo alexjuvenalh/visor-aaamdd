@@ -19,10 +19,9 @@ const {
     clasificarFaltantes,
     evaluarAplicacion,
     copiarCapas,
+    ErrorDeCopia,
 } = require('./lib/actualizacion');
 
-const SHP_POR_DEFECTO =
-    'D:/Datos/OneDrive - Autoridad Nacional del Agua/MDD 2026/AAA/SHP/New folder/RADA.shp';
 const MAX_LISTA = 50;
 
 const AYUDA = `Uso: npm run actualizar -- --host <IP de producción> [opciones]
@@ -34,12 +33,19 @@ Por defecto solo muestra el reporte: no copia nada y nunca toca git.
 
 Opciones:
   --host <IP>          Servidor PostgreSQL de producción (o la variable VISOR_DB_HOST).
-  --aplicar            Copia a web y www las capas que cambiaron.
+  --aplicar            Después del reporte, copia a web y www las capas que cambiaron.
   --aceptar-bajas      Con --aplicar, permite copiar aunque se eliminen registros.
-  --shp <ruta>         SHP de RADA a revisar (por defecto, MDD 2026/AAA/SHP/New folder/RADA.shp).
+  --shp <ruta>         SHP de RADA a revisar (o la variable VISOR_SHP).
   --sisgeoalfa <dir>   Carpeta de Sisgeoalfa (por defecto, ../Sisgeoalfa).
   --visor <dir>        Raíz del visor donde copiar (por defecto, este repositorio).
   -h, --help           Muestra esta ayuda.
+
+El control del SHP solo avisa: sin ruta, o si no puede leerlo, lo omite y sigue.
+Para no repetir la ruta, guardala una vez en la variable (en Windows):
+  setx VISOR_SHP "<ruta al RADA.shp>"
+
+--aplicar prepara cada copia junto a su destino y recién después reemplaza los
+archivos publicados. Si falla, dice cuáles quedaron reemplazados y cómo recuperarlos.
 
 Códigos de salida: 0 bien, 1 error, 2 copia frenada por bajas.
 `;
@@ -92,14 +98,21 @@ function resumirCampos(cambios) {
 
 function lineaCapa(nombre, antes, despues, c) {
     if (c.sinCambios) return `${nombre}: sin cambios (${despues})`;
+    // Un ID cuyo único cambio es tener un duplicado de más o de menos no suma campos.
+    const campos = resumirCampos(c.cambios);
     const partes = [
         `${nombre}: ${antes} -> ${despues}`,
         `altas ${c.altas.length}${c.altas.length ? ` (${resumirRangos(c.altas)})` : ''}`,
         `bajas ${c.bajas.length}${c.bajas.length ? ` (${resumirRangos(c.bajas)})` : ''}`,
-        `cambios ${c.cambios.length}${c.cambios.length ? ` (${resumirCampos(c.cambios)})` : ''}`,
+        `cambios ${c.cambios.length}${campos ? ` (${campos})` : ''}`,
     ];
     if (c.duplicados.publicada !== c.duplicados.nueva) {
         partes.push(`duplicados ${c.duplicados.publicada} -> ${c.duplicados.nueva}`);
+    }
+    // Elementos sin ID: "sin id N" en la capa nueva, o "sin id A -> N" si la publicada tenía otra cantidad.
+    const { publicada, nueva } = c.sinId;
+    if (publicada || nueva) {
+        partes.push(`sin id ${publicada && publicada !== nueva ? `${publicada} -> ${nueva}` : nueva}`);
     }
     return partes.join(' | ');
 }
@@ -114,10 +127,17 @@ function agregarLista(lineas, titulo, puntos) {
 }
 
 function revisarShp(rutaShp, rada) {
+    if (!rutaShp) return ['SHP de RADA: sin ruta; indicá --shp <ruta> o la variable VISOR_SHP para revisarlo.'];
     if (!fs.existsSync(rutaShp)) {
         return [`SHP de RADA: no encontré ${rutaShp}; usá --shp <ruta> para revisarlo.`];
     }
-    const puntos = leerPuntosShp(rutaShp);
+    // El control solo avisa: si el SHP no se puede leer, se omite y la actualización sigue.
+    let puntos;
+    try {
+        puntos = leerPuntosShp(rutaShp);
+    } catch (e) {
+        return [`SHP de RADA: no pude leer ${rutaShp} (${e.message}); se omite el control.`];
+    }
     const faltantes = puntosShpFaltantes(puntos, rada);
     const total = `${puntos.length} ${puntos.length === 1 ? 'punto' : 'puntos'}`;
     if (!faltantes.length) return [`SHP de RADA (${total}): todos están en producción.`];
@@ -128,6 +148,32 @@ function revisarShp(rutaShp, rada) {
     agregarLista(lineas, 'Nuevos, el importador los cargaría', nuevos);
     agregarLista(lineas, 'Mismo archivo con otra coordenada, el importador no los toca', otraCoordenada);
     return lineas;
+}
+
+// Interpreta un GeoJSON (tolera la marca BOM de UTF-8) y exige una FeatureCollection.
+// Si no lo es, lanza un Error con el motivo.
+function leerColeccion(bytes) {
+    let texto = bytes.toString('utf8');
+    if (texto.charCodeAt(0) === 0xfeff) texto = texto.slice(1);
+    let datos;
+    try {
+        datos = JSON.parse(texto);
+    } catch (e) {
+        throw new Error(`JSON mal formado: ${e.message}`);
+    }
+    if (!datos || datos.type !== 'FeatureCollection' || !Array.isArray(datos.features)) {
+        throw new Error('se esperaba una FeatureCollection');
+    }
+    return datos;
+}
+
+// Compara bytes con un archivo; si falta o no se puede leer, cuenta como distinto.
+function mismoContenido(bytes, ruta) {
+    try {
+        return bytes.equals(fs.readFileSync(ruta));
+    } catch {
+        return false;
+    }
 }
 
 // Muestra las líneas que explican el error del generador (o las últimas).
@@ -169,14 +215,26 @@ function actualizar({ host, raizVisor, dirSisgeoalfa, generador, rutaShp, tempor
         if (!bytesWeb.equals(fs.readFileSync(www))) {
             return fallar(`La exportación dejó distintas las copias web y www de ${capa.nombre}.`, 1);
         }
-        const nueva = JSON.parse(bytesWeb.toString('utf8'));
-        if (!nueva || nueva.type !== 'FeatureCollection' || !Array.isArray(nueva.features)) {
-            return fallar(`La exportación de ${capa.nombre} no es un GeoJSON válido.`, 1);
+        let nueva;
+        try {
+            nueva = leerColeccion(bytesWeb);
+        } catch (e) {
+            return fallar(`La exportación de ${capa.nombre} no es un GeoJSON válido (${e.message}).`, 1);
         }
         const [pubWeb, pubWww] = DESTINOS.map((sub) => path.join(raizVisor, sub, capa.archivo));
         if (!fs.existsSync(pubWeb)) return fallar(`No encontré ${capa.archivo} en el visor (${pubWeb}).`, 1);
-        const publicada = JSON.parse(fs.readFileSync(pubWeb, 'utf8'));
-        const publicadasIguales = fs.existsSync(pubWww) && fs.readFileSync(pubWeb).equals(fs.readFileSync(pubWww));
+        const bytesPubWeb = fs.readFileSync(pubWeb);
+        let publicada;
+        try {
+            publicada = leerColeccion(bytesPubWeb);
+        } catch (e) {
+            return fallar(
+                `El archivo publicado ${DESTINOS[0]}/${capa.archivo} no es un GeoJSON válido (${e.message}).`,
+                1,
+            );
+        }
+        // Si la copia www falta o no se puede leer, cuenta como distinta y --aplicar la repone.
+        const publicadasIguales = mismoContenido(bytesPubWeb, pubWww);
 
         const c = compararCapa(publicada, nueva, capa.id);
         comparaciones[capa.nombre] = c;
@@ -198,21 +256,28 @@ function actualizar({ host, raizVisor, dirSisgeoalfa, generador, rutaShp, tempor
         const nombres = aCopiar.map((c) => c.nombre).join(', ');
         return imprimir(base, [`Hay cambios en: ${nombres}. Para copiarlos a web y www, repetí con --aplicar.`], 0);
     }
+    // Con --aplicar, el reporte completo sale antes de tocar el visor: queda a la vista aunque la copia falle.
+    imprimir(base, [], 0);
     const evaluacion = evaluarAplicacion(comparaciones, { aceptarBajas: opciones.aceptarBajas });
     if (!evaluacion.permitido) {
-        imprimir(base, [], 0);
         return fallar(
             `Hay bajas en: ${evaluacion.capasConBajas.join(', ')}. No copié nada; si son correctas, repetí con --aceptar-bajas.`,
             2,
         );
     }
     const archivos = aCopiar.map((c) => c.archivo);
-    copiarCapas(temporal, raizVisor, archivos);
-    return imprimir(
-        base,
-        [`Copiado a web y www: ${archivos.join(', ')}.`, 'Git queda en tus manos: revisá con git status y decidí el commit.'],
-        0,
-    );
+    try {
+        copiarCapas(temporal, raizVisor, archivos);
+    } catch (e) {
+        if (e instanceof ErrorDeCopia) return fallar(e.message, 1);
+        throw e;
+    }
+    const finales = [
+        `Copiado a web y www: ${archivos.join(', ')}.`,
+        'Git queda en tus manos: revisá con git status y decidí el commit.',
+    ];
+    process.stdout.write(['', ...finales].join('\n') + '\n');
+    return 0;
 }
 
 function main(argv, env) {
@@ -236,7 +301,8 @@ function main(argv, env) {
     if (!fs.existsSync(generador)) {
         return fallar(`No encontré el generador de Sisgeoalfa en ${generador}; usá --sisgeoalfa <carpeta>.`, 1);
     }
-    const rutaShp = opciones.shp || SHP_POR_DEFECTO;
+    // Sin ruta no hay valor por defecto: el control del SHP se omite con un aviso.
+    const rutaShp = opciones.shp || env.VISOR_SHP || null;
 
     const temporal = fs.mkdtempSync(path.join(os.tmpdir(), 'visor-actualizar-'));
     try {

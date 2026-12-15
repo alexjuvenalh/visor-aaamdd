@@ -16,7 +16,8 @@ const SUBS = ['visor/geojson', 'www/visor/geojson'];
 const HOST = '10.0.0.67';
 
 // Generador falso: deja registro de cómo lo llamaron y escribe las capas de
-// nuevas.json donde indica VISOR_GEOJSON_DIR, en web y www.
+// nuevas.json donde indica VISOR_GEOJSON_DIR, en web y www. Un texto se escribe
+// tal cual; retoques.json cambia o saca (null) el archivo de una sola copia.
 const GENERADOR_FALSO = `
 const fs = require('fs');
 const path = require('path');
@@ -31,11 +32,16 @@ if (fs.existsSync(path.join(aqui, 'fallar'))) {
     process.exit(1);
 }
 const nuevas = JSON.parse(fs.readFileSync(path.join(aqui, 'nuevas.json'), 'utf8'));
+const rutaRetoques = path.join(aqui, 'retoques.json');
+const retoques = fs.existsSync(rutaRetoques) ? JSON.parse(fs.readFileSync(rutaRetoques, 'utf8')) : {};
 for (const sub of ['visor/geojson', 'www/visor/geojson']) {
     const dir = path.join(process.env.VISOR_GEOJSON_DIR, sub);
     fs.mkdirSync(dir, { recursive: true });
     for (const [archivo, datos] of Object.entries(nuevas)) {
-        fs.writeFileSync(path.join(dir, archivo), JSON.stringify(datos));
+        const relativo = sub + '/' + archivo;
+        const contenido = relativo in retoques ? retoques[relativo] : datos;
+        if (contenido === null) continue;
+        fs.writeFileSync(path.join(dir, archivo), typeof contenido === 'string' ? contenido : JSON.stringify(contenido));
     }
 }
 `;
@@ -85,7 +91,7 @@ function nuevasConBajas() {
     return capas;
 }
 
-function prepararEscenario({ nuevas, fallar = false, shp = null }) {
+function prepararEscenario({ nuevas, fallar = false, shp = null, retoques = null }) {
     const raiz = carpetaTemporal('act-cli-');
     const visor = path.join(raiz, 'visor-repo');
     const sisgeoalfa = path.join(raiz, 'Sisgeoalfa');
@@ -99,6 +105,7 @@ function prepararEscenario({ nuevas, fallar = false, shp = null }) {
     fs.writeFileSync(path.join(sisgeoalfa, 'scripts', 'generar-geojson.js'), GENERADOR_FALSO);
     fs.writeFileSync(path.join(sisgeoalfa, 'nuevas.json'), JSON.stringify(nuevas));
     if (fallar) fs.writeFileSync(path.join(sisgeoalfa, 'fallar'), '');
+    if (retoques) fs.writeFileSync(path.join(sisgeoalfa, 'retoques.json'), JSON.stringify(retoques));
     const rutaShp = path.join(raiz, 'RADA.shp');
     if (shp) {
         escribirShpDePuntos(
@@ -110,21 +117,25 @@ function prepararEscenario({ nuevas, fallar = false, shp = null }) {
     return { raiz, visor, sisgeoalfa, rutaShp };
 }
 
-function correr(esc, args, envExtra = {}) {
+// Corre el comando sobre el escenario. Las variables del entorno real que cambian
+// el resultado se quitan, salvo que la prueba las pase en envExtra.
+function correr(esc, args, envExtra = {}, { conShp = true } = {}) {
     const env = { ...process.env, ...envExtra };
-    if (!('VISOR_DB_HOST' in envExtra)) delete env.VISOR_DB_HOST;
-    return spawnSync(
-        process.execPath,
-        [CLI, '--visor', esc.visor, '--sisgeoalfa', esc.sisgeoalfa, '--shp', esc.rutaShp, ...args],
-        { encoding: 'utf8', env },
-    );
+    for (const variable of ['VISOR_DB_HOST', 'VISOR_SHP']) {
+        if (!(variable in envExtra)) delete env[variable];
+    }
+    const base = ['--visor', esc.visor, '--sisgeoalfa', esc.sisgeoalfa];
+    if (conShp) base.push('--shp', esc.rutaShp);
+    return spawnSync(process.execPath, [CLI, ...base, ...args], { encoding: 'utf8', env });
 }
 
+// Contenido de cada archivo publicado (las carpetas se saltean).
 function fotografiar(visor) {
     const foto = {};
     for (const sub of SUBS) {
-        for (const archivo of fs.readdirSync(path.join(visor, sub))) {
-            foto[`${sub}/${archivo}`] = fs.readFileSync(path.join(visor, sub, archivo), 'utf8');
+        for (const entrada of fs.readdirSync(path.join(visor, sub), { withFileTypes: true })) {
+            if (!entrada.isFile()) continue;
+            foto[`${sub}/${entrada.name}`] = fs.readFileSync(path.join(visor, sub, entrada.name), 'utf8');
         }
     }
     return foto;
@@ -140,6 +151,23 @@ function limpiar(esc) {
 }
 
 const ENCABEZADO = `Actualización del visor desde producción (${HOST})\n\n`;
+const SIN_CAMBIOS =
+    'faja_poligono: sin cambios (2)\n' +
+    'faja_hito: sin cambios (2)\n' +
+    'uso_temporal: sin cambios (1)\n' +
+    'rada_fuente: sin cambios (2)\n';
+const CON_ALTAS =
+    'faja_poligono: sin cambios (2)\n' +
+    'faja_hito: 2 -> 3 | altas 1 (12) | bajas 0 | cambios 1 (archivo 1)\n' +
+    'uso_temporal: sin cambios (1)\n' +
+    'rada_fuente: 2 -> 3 | altas 1 (32) | bajas 0 | cambios 0\n';
+const COPIADAS_CON_ALTAS =
+    'Copiado a web y www: faja_hito.json, rada_fuente.json.\n' +
+    'Git queda en tus manos: revisá con git status y decidí el commit.\n';
+const SHP_AB = [
+    { archivo: 'A.pdf', x: -69.1, y: -12.1 },
+    { archivo: 'B.pdf', x: -69.2, y: -12.2 },
+];
 
 test('sin host termina con error y no exporta nada', (t) => {
     const esc = prepararEscenario({ nuevas: capasBase() });
@@ -357,6 +385,54 @@ test('--help muestra la ayuda y no exporta nada', (t) => {
     assert.equal(leerLlamada(esc), null);
 });
 
+test('--help explica cómo indicar el SHP, sin rutas personales', () => {
+    const { AYUDA } = require(CLI);
+    assert.ok(AYUDA.includes('\n  --shp <ruta>         SHP de RADA a revisar (o la variable VISOR_SHP).\n'), AYUDA);
+    assert.ok(AYUDA.includes('\n  setx VISOR_SHP "<ruta al RADA.shp>"\n'), AYUDA);
+    assert.ok(!AYUDA.includes('MDD 2026'), 'sin la ruta personal que se usaba por defecto');
+});
+
+test('sin --shp ni VISOR_SHP avisa que omite el control del SHP y sigue', (t) => {
+    const nuevas = nuevasSinBajas();
+    const esc = prepararEscenario({ nuevas, shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    const r = correr(esc, ['--host', HOST, '--aplicar'], {}, { conShp: false });
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, '');
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            CON_ALTAS +
+            '\n' +
+            'SHP de RADA: sin ruta; indicá --shp <ruta> o la variable VISOR_SHP para revisarlo.\n' +
+            '\n' +
+            COPIADAS_CON_ALTAS,
+    );
+    for (const sub of SUBS) {
+        assert.equal(fs.readFileSync(path.join(esc.visor, sub, 'faja_hito.json'), 'utf8'), JSON.stringify(nuevas['faja_hito.json']));
+    }
+});
+
+test('toma el SHP de la variable VISOR_SHP; --shp tiene prioridad', (t) => {
+    const esc = prepararEscenario({ nuevas: capasBase(), shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    const esperado =
+        ENCABEZADO +
+        SIN_CAMBIOS +
+        '\n' +
+        'SHP de RADA (2 puntos): todos están en producción.\n' +
+        '\n' +
+        'El visor ya está al día.\n';
+    const conVariable = correr(esc, ['--host', HOST], { VISOR_SHP: esc.rutaShp }, { conShp: false });
+    assert.equal(conVariable.status, 0);
+    assert.equal(conVariable.stderr, '');
+    assert.equal(conVariable.stdout, esperado);
+    const conAmbas = correr(esc, ['--host', HOST], { VISOR_SHP: path.join(esc.raiz, 'otro', 'RADA.shp') });
+    assert.equal(conAmbas.status, 0);
+    assert.equal(conAmbas.stderr, '');
+    assert.equal(conAmbas.stdout, esperado);
+});
+
 test('una opción desconocida termina con error', (t) => {
     const esc = prepararEscenario({ nuevas: capasBase() });
     t.after(() => limpiar(esc));
@@ -365,4 +441,356 @@ test('una opción desconocida termina con error', (t) => {
     assert.equal(r.stdout, '');
     assert.equal(r.stderr, 'Opción desconocida: --xyz. Usá --help para ver las opciones.\n');
     assert.equal(leerLlamada(esc), null);
+});
+
+test('si el SHP no tiene .dbf avisa, omite el control y la copia sigue', (t) => {
+    const nuevas = nuevasSinBajas();
+    const esc = prepararEscenario({ nuevas, shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    fs.unlinkSync(esc.rutaShp.replace(/\.shp$/, '.dbf'));
+    const antes = fotografiar(esc.visor);
+    const r = correr(esc, ['--host', HOST, '--aplicar']);
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, '');
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            CON_ALTAS +
+            '\n' +
+            `SHP de RADA: no pude leer ${esc.rutaShp} (falta el .dbf); se omite el control.\n` +
+            '\n' +
+            COPIADAS_CON_ALTAS,
+    );
+    assert.deepEqual(fotografiar(esc.visor), {
+        ...antes,
+        'visor/geojson/faja_hito.json': JSON.stringify(nuevas['faja_hito.json']),
+        'www/visor/geojson/faja_hito.json': JSON.stringify(nuevas['faja_hito.json']),
+        'visor/geojson/rada_fuente.json': JSON.stringify(nuevas['rada_fuente.json']),
+        'www/visor/geojson/rada_fuente.json': JSON.stringify(nuevas['rada_fuente.json']),
+    });
+});
+
+test('si el SHP está cortado avisa, omite el control y sigue con el reporte', (t) => {
+    const esc = prepararEscenario({ nuevas: capasBase(), shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    fs.truncateSync(esc.rutaShp, 140);
+    const r = correr(esc, ['--host', HOST]);
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, '');
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            SIN_CAMBIOS +
+            '\n' +
+            `SHP de RADA: no pude leer ${esc.rutaShp} (el .shp está cortado); se omite el control.\n` +
+            '\n' +
+            'El visor ya está al día.\n',
+    );
+});
+
+const JSON_CORTADO = '{"type":"FeatureCollection","features":[';
+
+// Corre con --aplicar y comprueba que termina con el error indicado sin tocar el visor.
+function esperarErrorSinCopia(esc, stderr) {
+    const antes = fotografiar(esc.visor);
+    const r = correr(esc, ['--host', HOST, '--aplicar']);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, stderr);
+    assert.deepEqual(fotografiar(esc.visor), antes);
+}
+
+test('si la exportación no es JSON válido termina con error y no copia nada', (t) => {
+    const nuevas = nuevasSinBajas();
+    nuevas['uso_temporal.json'] = JSON_CORTADO;
+    const esc = prepararEscenario({ nuevas });
+    t.after(() => limpiar(esc));
+    esperarErrorSinCopia(
+        esc,
+        'La exportación de uso_temporal no es un GeoJSON válido (JSON mal formado: Unexpected end of JSON input).\n',
+    );
+});
+
+test('si la exportación no es una FeatureCollection termina con error y no copia nada', (t) => {
+    const nuevas = nuevasSinBajas();
+    nuevas['uso_temporal.json'] = { type: 'Feature', properties: {}, geometry: null };
+    const esc = prepararEscenario({ nuevas });
+    t.after(() => limpiar(esc));
+    esperarErrorSinCopia(
+        esc,
+        'La exportación de uso_temporal no es un GeoJSON válido (se esperaba una FeatureCollection).\n',
+    );
+});
+
+test('si un archivo publicado no es JSON válido termina con error y no copia nada', (t) => {
+    const esc = prepararEscenario({ nuevas: nuevasSinBajas() });
+    t.after(() => limpiar(esc));
+    fs.writeFileSync(path.join(esc.visor, 'visor/geojson/rada_fuente.json'), JSON_CORTADO);
+    esperarErrorSinCopia(
+        esc,
+        'El archivo publicado visor/geojson/rada_fuente.json no es un GeoJSON válido ' +
+            '(JSON mal formado: Unexpected end of JSON input).\n',
+    );
+});
+
+test('si un archivo publicado no es una FeatureCollection termina con error y no copia nada', (t) => {
+    const esc = prepararEscenario({ nuevas: nuevasSinBajas() });
+    t.after(() => limpiar(esc));
+    fs.writeFileSync(path.join(esc.visor, 'visor/geojson/uso_temporal.json'), JSON.stringify([]));
+    esperarErrorSinCopia(
+        esc,
+        'El archivo publicado visor/geojson/uso_temporal.json no es un GeoJSON válido ' +
+            '(se esperaba una FeatureCollection).\n',
+    );
+});
+
+test('acepta la marca BOM de UTF-8 en la exportación y en el visor', (t) => {
+    const nuevas = capasBase();
+    nuevas['uso_temporal.json'] = '\ufeff' + JSON.stringify(nuevas['uso_temporal.json']);
+    const esc = prepararEscenario({ nuevas, shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    for (const sub of SUBS) {
+        fs.writeFileSync(path.join(esc.visor, sub, 'faja_hito.json'), '\ufeff' + JSON.stringify(capasBase()['faja_hito.json']));
+    }
+    const antes = fotografiar(esc.visor);
+    const r = correr(esc, ['--host', HOST, '--aplicar']);
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, '');
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            SIN_CAMBIOS +
+            '\n' +
+            'SHP de RADA (2 puntos): todos están en producción.\n' +
+            '\n' +
+            'El visor ya está al día.\n',
+    );
+    assert.deepEqual(fotografiar(esc.visor), antes);
+});
+
+test('si la exportación no generó una capa termina con error y no copia nada', (t) => {
+    const esc = prepararEscenario({
+        nuevas: nuevasSinBajas(),
+        retoques: { 'www/visor/geojson/uso_temporal.json': null },
+    });
+    t.after(() => limpiar(esc));
+    esperarErrorSinCopia(esc, 'La exportación no generó www/visor/geojson/uso_temporal.json.\n');
+});
+
+test('si la exportación dejó distintas web y www termina con error y no copia nada', (t) => {
+    const esc = prepararEscenario({
+        nuevas: nuevasSinBajas(),
+        retoques: { 'www/visor/geojson/faja_hito.json': capasBase()['faja_hito.json'] },
+    });
+    t.after(() => limpiar(esc));
+    esperarErrorSinCopia(esc, 'La exportación dejó distintas las copias web y www de faja_hito.\n');
+});
+
+test('si en el visor no coinciden web y www avisa, y --aplicar copia esa capa aunque no cambió', (t) => {
+    const nuevas = capasBase();
+    const esc = prepararEscenario({ nuevas, shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    fs.writeFileSync(path.join(esc.visor, 'www/visor/geojson/uso_temporal.json'), JSON.stringify(coleccion([])));
+    const antes = fotografiar(esc.visor);
+    const r = correr(esc, ['--host', HOST, '--aplicar']);
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, '');
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            SIN_CAMBIOS +
+            'Aviso: en el visor, web y www de uso_temporal no coinciden; --aplicar las deja iguales.\n' +
+            '\n' +
+            'SHP de RADA (2 puntos): todos están en producción.\n' +
+            '\n' +
+            'Copiado a web y www: uso_temporal.json.\n' +
+            'Git queda en tus manos: revisá con git status y decidí el commit.\n',
+    );
+    assert.deepEqual(fotografiar(esc.visor), {
+        ...antes,
+        'www/visor/geojson/uso_temporal.json': JSON.stringify(nuevas['uso_temporal.json']),
+    });
+});
+
+test('la línea de una capa muestra los duplicados', (t) => {
+    const nuevas = capasBase();
+    nuevas['faja_poligono.json'].features.push(elemento('id_poligono_faja_marginal', 2, 1, 1));
+    const esc = prepararEscenario({ nuevas, shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    const r = correr(esc, ['--host', HOST]);
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, '');
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            'faja_poligono: 2 -> 3 | altas 0 | bajas 0 | cambios 1 | duplicados 0 -> 1\n' +
+            'faja_hito: sin cambios (2)\n' +
+            'uso_temporal: sin cambios (1)\n' +
+            'rada_fuente: sin cambios (2)\n' +
+            '\n' +
+            'SHP de RADA (2 puntos): todos están en producción.\n' +
+            '\n' +
+            'Hay cambios en: faja_poligono. Para copiarlos a web y www, repetí con --aplicar.\n',
+    );
+});
+
+test('la lista del SHP muestra hasta 50 puntos y resume el resto', (t) => {
+    const puntos = Array.from({ length: 53 }, (_, i) => ({
+        archivo: `N${String(i + 1).padStart(2, '0')}.pdf`,
+        x: -70 - i,
+        y: -13,
+    }));
+    const esc = prepararEscenario({ nuevas: capasBase(), shp: puntos });
+    t.after(() => limpiar(esc));
+    const r = correr(esc, ['--host', HOST]);
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, '');
+    let lista = '';
+    for (let i = 0; i < 50; i++) lista += `    - ${puntos[i].archivo} (${-70 - i}.000000, -13.000000)\n`;
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            SIN_CAMBIOS +
+            '\n' +
+            'SHP de RADA (53 puntos): 53 no están en producción.\n' +
+            '  Nuevos, el importador los cargaría (53):\n' +
+            lista +
+            '    ... y 3 más.\n' +
+            '\n' +
+            'El visor ya está al día.\n',
+    );
+    assert.ok(lista.startsWith('    - N01.pdf (-70.000000, -13.000000)\n'));
+    assert.ok(lista.endsWith('    - N50.pdf (-119.000000, -13.000000)\n'));
+});
+
+test('si falta el valor de --host termina con error y no exporta nada', (t) => {
+    const esc = prepararEscenario({ nuevas: capasBase() });
+    t.after(() => limpiar(esc));
+    for (const args of [['--host'], ['--host', '--aplicar']]) {
+        const r = correr(esc, args);
+        assert.equal(r.status, 1);
+        assert.equal(r.stdout, '');
+        assert.equal(r.stderr, 'Falta el valor de --host.\n');
+    }
+    assert.equal(leerLlamada(esc), null);
+});
+
+const SIN_ID = { type: 'Feature', properties: null, geometry: { type: 'Point', coordinates: [5, 5] } };
+
+test('la línea de una capa cuenta los elementos sin id', (t) => {
+    const nuevas = capasBase();
+    nuevas['uso_temporal.json'].features.push(SIN_ID);
+    const esc = prepararEscenario({ nuevas, shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    const r = correr(esc, ['--host', HOST]);
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, '');
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            'faja_poligono: sin cambios (2)\n' +
+            'faja_hito: sin cambios (2)\n' +
+            'uso_temporal: 1 -> 2 | altas 0 | bajas 0 | cambios 0 | sin id 1\n' +
+            'rada_fuente: sin cambios (2)\n' +
+            '\n' +
+            'SHP de RADA (2 puntos): todos están en producción.\n' +
+            '\n' +
+            'Hay cambios en: uso_temporal. Para copiarlos a web y www, repetí con --aplicar.\n',
+    );
+});
+
+test('con --aplicar, los elementos sin id que desaparecen cuentan como bajas', (t) => {
+    const esc = prepararEscenario({ nuevas: capasBase(), shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    const publicada = capasBase()['uso_temporal.json'];
+    publicada.features.push(SIN_ID);
+    for (const sub of SUBS) {
+        fs.writeFileSync(path.join(esc.visor, sub, 'uso_temporal.json'), JSON.stringify(publicada));
+    }
+    const antes = fotografiar(esc.visor);
+    const r = correr(esc, ['--host', HOST, '--aplicar']);
+    assert.equal(r.status, 2);
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            'faja_poligono: sin cambios (2)\n' +
+            'faja_hito: sin cambios (2)\n' +
+            'uso_temporal: 2 -> 1 | altas 0 | bajas 0 | cambios 0 | sin id 1 -> 0\n' +
+            'rada_fuente: sin cambios (2)\n' +
+            '\n' +
+            'SHP de RADA (2 puntos): todos están en producción.\n',
+    );
+    assert.equal(
+        r.stderr,
+        'Hay bajas en: uso_temporal (1). No copié nada; si son correctas, repetí con --aceptar-bajas.\n',
+    );
+    assert.deepEqual(fotografiar(esc.visor), antes);
+});
+
+// Código de error que da esta plataforma al copiar o renombrar un archivo sobre una carpeta.
+function codigoSobreCarpeta(operacion) {
+    const dir = carpetaTemporal('act-codigo-');
+    try {
+        const archivo = path.join(dir, 'archivo.json');
+        const carpeta = path.join(dir, 'carpeta');
+        fs.writeFileSync(archivo, '{}');
+        fs.mkdirSync(carpeta);
+        try {
+            operacion(archivo, carpeta);
+        } catch (e) {
+            return e.code;
+        }
+        throw new Error('La operación sobre una carpeta no falló.');
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+test('con --aplicar muestra el reporte y, si no puede preparar una copia, no reemplaza nada', (t) => {
+    const esc = prepararEscenario({ nuevas: nuevasSinBajas(), shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    fs.mkdirSync(path.join(esc.visor, 'www/visor/geojson/rada_fuente.json.actualizando'));
+    const antes = fotografiar(esc.visor);
+    const r = correr(esc, ['--host', HOST, '--aplicar']);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, ENCABEZADO + CON_ALTAS + '\n' + 'SHP de RADA (2 puntos): todos están en producción.\n');
+    assert.equal(
+        r.stderr,
+        'No pude preparar la copia de www/visor/geojson/rada_fuente.json ' +
+            `(${codigoSobreCarpeta(fs.copyFileSync)}); no se reemplazó ningún archivo del visor.\n`,
+    );
+    assert.deepEqual(fotografiar(esc.visor), antes);
+});
+
+test('con --aplicar, si falla al reemplazar dice qué quedó reemplazado y cómo recuperarlo', (t) => {
+    const nuevas = nuevasSinBajas();
+    const esc = prepararEscenario({ nuevas, shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    const wwwUso = path.join(esc.visor, 'www/visor/geojson/uso_temporal.json');
+    fs.unlinkSync(wwwUso);
+    fs.mkdirSync(wwwUso);
+    const antes = fotografiar(esc.visor);
+    const r = correr(esc, ['--host', HOST, '--aplicar']);
+    assert.equal(r.status, 1);
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            CON_ALTAS +
+            'Aviso: en el visor, web y www de uso_temporal no coinciden; --aplicar las deja iguales.\n' +
+            '\n' +
+            'SHP de RADA (2 puntos): todos están en producción.\n',
+    );
+    assert.equal(
+        r.stderr,
+        `La copia se cortó al reemplazar www/visor/geojson/uso_temporal.json (${codigoSobreCarpeta(fs.renameSync)}).\n` +
+            'Ya reemplazados: visor/geojson/faja_hito.json, www/visor/geojson/faja_hito.json, ' +
+            'visor/geojson/uso_temporal.json.\n' +
+            'Para recuperar el visor, repetí el comando o restaurá con: git checkout -- ' +
+            'visor/geojson/faja_hito.json www/visor/geojson/faja_hito.json visor/geojson/uso_temporal.json\n',
+    );
+    assert.deepEqual(fotografiar(esc.visor), {
+        ...antes,
+        'visor/geojson/faja_hito.json': JSON.stringify(nuevas['faja_hito.json']),
+        'www/visor/geojson/faja_hito.json': JSON.stringify(nuevas['faja_hito.json']),
+    });
 });

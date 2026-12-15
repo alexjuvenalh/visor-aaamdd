@@ -7,6 +7,15 @@ Branch: feat/actualizacion-mensual (local work-unit commits; push is the user's 
 - S2: Data source: "Directo de producción (.67)". The option text was "El comando exporta solo de la .67 a una carpeta temporal; vos no generás nada a mano." User clarification: "de produccion .67 pero l visor no utiliza la base de directo utilizo geojson ojo si lo geojson si utiliza la base de datos de .67".
 - S3: Scope: "Reporte y copia; git lo decido yo". The option text was "Compara por ID, te muestra altas, bajas y cambios, y copia a web y www solo si confirmás."
 - S4: SHP check: "Sí, que me avise". The option text was "Lista los puntos del SHP que faltan en la .67; cargarlos sigue siendo una decisión aparte."
+- S5: Follow-up request: "Sí, corregilas". The option text was "Arreglo las 7 con sus pruebas, en commits locales, y te aviso antes de publicar."
+- S6: Advisory findings of approved review review-419578a9c0574de5, quoted verbatim:
+  - R1-001 (risk, SUGGESTION, scripts/actualizar-visor.js:24-25): "The default SHP path hardcodes a personal OneDrive location, including the organization's name, in a repository the request says is public. This is minor information disclosure, not an exploitable risk. The same kind of local path already appears in pre-existing task notes. Consider requiring --shp or an environment variable, as is already done for the production host."
+  - R3-001 (reliability, WARNING, scripts/actualizar-visor.js:116-120): "The RADA SHP check is advisory only, yet revisarShp checks only that the .shp file exists before calling leerPuntosShp. leerPuntosShp then reads the companion .dbf and parses the binary layout without guards. A missing or locked .dbf, for example a OneDrive placeholder or a partial copy, or a truncated or malformed SHP/DBF, throws an uncaught ENOENT or RangeError after the export has already succeeded. The whole layer report is lost, and the user sees a stack trace instead of an advisory line like the one the missing-SHP branch prints. Exit status becomes 1 from the uncaught exception. --aplicar never reaches the copy step, so a broken advisory input blocks the main workflow."
+  - R3-002 (reliability, WARNING, scripts/actualizar-visor.js:172-178): "Both the exported layer and the published layer go to JSON.parse without a try/catch. The shape guard on the parse result never sees malformed JSON, for example a truncated export or a published file with a BOM. Malformed input escapes as an uncaught SyntaxError with a stack trace, not as the intended clean message that the export is not valid GeoJSON. README documents exit code 1 as a data error with a clear message. That message path exists but is unreachable for unparsable files."
+  - R3-003 (reliability, WARNING, scripts/lib/actualizacion.js:26-35): "indexarPorId keeps only the first feature for each ID, and later duplicates are only counted. Edits to a second feature that shares an ID are invisible to the diff, and so is a reorder that changes which duplicate comes first. When duplicate counts match, sinCambios is true and --aplicar skips that layer. Features without the ID field all collapse under one key. A feature with null properties is tolerated here but crashes compararCapa where it reads the ID from properties for altas, bajas and cambios. Production IDs are presumably primary keys, so this is low likelihood, but the comparison silently under-reports in these cases."
+  - R3-004 (reliability, WARNING, scripts/actualizar-visor.js:161-188): "The end-to-end suite asserts exact output for 11 scenarios. Several of the command's own guard branches have no externally observable assertion: export missing one layer file, export web and www copies differing, export not a FeatureCollection, published web and www mismatch (warning line plus forced copy of an otherwise unchanged layer), the duplicados segment in the layer line, truncation of the SHP list beyond MAX_LISTA, and a missing value after --host or another value flag. The web/www consistency branch is part of the requested T1 behavior and changes what --aplicar copies, yet no test proves it."
+  - R4-001 (resilience, WARNING, scripts/actualizar-visor.js:116-120): "The RADA SHP check is documented as advisory only, but it does not degrade gracefully. revisarShp checks only that the .shp exists, then calls leerPuntosShp with no error handling. leerPuntosShp reads the .dbf sidecar unconditionally and reads fixed offsets with no bounds checks. So a missing or unreadable .dbf, or a truncated .shp, throws an uncaught ENOENT/EBUSY/RangeError. The default path is on a OneDrive folder, so a not-yet-synced sidecar or a file locked by a GIS tool is a realistic cause. This happens after the production export has already succeeded. The whole run then aborts with a raw stack trace: no per-layer report is printed, and with --aplicar the copy never happens. A failed side check blocks the primary update."
+  - R4-002 (resilience, WARNING, scripts/actualizar-visor.js:209-215): "--aplicar copies files sequentially, overwriting each one in place: layer by layer, web and then www. There is no staging and no rollback, and the report is printed only after copiarCapas returns. If a copy fails partway, the exception propagates uncaught. Causes include EBUSY/EPERM on Windows when the server or OneDrive holds a lock, a full disk, or the post-copy identity check throwing. The visor is then left with some layers updated and others not, possibly with web and www of one layer split. The user sees only a stack trace: the per-layer report and the list of files already copied are never printed. Recovery depends on re-running, which does detect the web/www mismatch, or on git checkout. The command does not tell the user that either step is needed."
 
 ## Tasks
 - T1 | S1, S3 | Comparison module with tests: per-ID diff (added, removed, changed fields, geometry), web/www consistency, removal guard | inline | done (L4)
@@ -14,6 +23,12 @@ Branch: feat/actualizacion-mensual (local work-unit commits; push is the user's 
 - T3 | S4 | RADA SHP check with tests: parse SHP/DBF; list SHP rows missing from production by Archivo + coordinates | inline | library done (L4); report wiring in T4
 - T4 | S1-S4 | CLI scripts/actualizar-visor.js: report by default, --aplicar copies, removals need --aceptar-bajas, never git; npm script and docs | inline | done (L5)
 - T5 | S1-S4 | Read-only end-to-end run against .67 in report mode, plus verification | inline + verify | done (L6); independent verification pending until the helper agents use Anthropic
+- T6 | S5, S6 R3-001/R4-001 | SHP check never aborts the run; leerPuntosShp validates bounds and throws a descriptive error; the command prints an advisory line and continues | worker | done (L8)
+- T7 | S5, S6 R3-002 | Clean exit-1 messages for unparsable exported or published layers; strip a UTF-8 BOM before parsing | worker | done (L8)
+- T8 | S5, S6 R4-002 | --aplicar prints the report first, stages every copy and verifies it, then renames into place; on failure it lists what was replaced and how to recover | worker | done (L8)
+- T9 | S5, S6 R3-003 | compararCapa handles null properties, features without an id and edits among duplicate ids | worker | done (L8)
+- T10 | S5, S6 R3-004 | End-to-end tests for every guard branch listed in R3-004 | worker | done (L8)
+- T11 | S5, S6 R1-001 | No hardcoded personal SHP path: --shp or VISOR_SHP; without them, an advisory line; help text and README updated | worker | done (L8)
 
 ## Log
 - L1: "Este proyecto ya no lo utilizara OpenAI lo utilizara Anthropic ai que hazte dueño del proyecto dime ahora que sigue para mi visor??" The user then chose "Automatizar la actualización mensual" from the proposed roadmap.
@@ -47,3 +62,30 @@ Branch: feat/actualizacion-mensual (local work-unit commits; push is the user's 
   - RDD is off for this clone, so no native assessment applies.
   - Independent gentle-ai-verify stays pending until the user switches the helper agents to Anthropic with /gentle:profiles.
   - Risk: none. The command is new; it copies data files only with --aplicar, refuses removals without --aceptar-bajas, and never writes to git or the database. 20 tests cover it.
+- L7: Published to origin/master: aa97f6d -> 6429438.
+  - Native review review-419578a9c0574de5 approved it with 7 non-blocking findings (S6).
+  - The user chose "Sí, corregilas" (S5).
+  - The helper agents now run on Anthropic (profile antropic1), so T6-T11 go to gentle-ai-worker. The parent verifies and commits.
+- L8: T6-T11 evidence.
+  - gentle-ai-worker task mxnxnd7d-6-7y4u ran test-first and reported RED per task. T10 had no meaningful RED, because it pins existing guard branches.
+  - Two existing expected objects changed, both only to add the new `sinId` key. In the duplicate-id test the expected value also became one cambio for id 1.
+  - No end-to-end expected output changed.
+  - Parent verification:
+    - Read the library and command diffs.
+    - `npm test` 51/51 pass.
+    - `--help` shows VISOR_SHP and the staging note.
+    - The library reads the real RADA.shp with the new bounds checks: 2828 points, 4 with the same archivo and other coordinates, 0 new. That is the same result as before.
+    - git status shows only the 6 intended files and no `.actualizando` leftovers.
+  - A real read-only run against production could not complete: <.67>:<puerto> did not answer (connect ETIMEDOUT). The command reported it cleanly (exit 1, nothing touched). The local DB port answered, so this is a server or network issue. Re-run when .67 is reachable.
+  - Deviations accepted from the worker:
+    - An .shp with fewer records than its .dbf now fails as damaged.
+    - JSON error reasons include Node's English detail.
+    - Any feature without an id makes its layer "with changes", and sin-id features that disappear count as removals.
+    - A staged file that cannot be deleted stays behind.
+  - Slice: about 1140 changed lines, mostly tests, kept as one fix unit because the fixes interleave in the same files.
+  - Risk: none. Same command scope; copies only with --aplicar, now staged; no git or database writes.
+- L9: Later the same day the production host answered again.
+  - The fixed command ran in report mode with VISOR_SHP set. It exited 0: all four layers unchanged (432/6829/133/2858); the SHP read 2828 points with the same 4 other-coordinate records; "El visor ya está al día."
+  - Native review review-53fc17a0a2f5c4b4 approved the fixes with 6 non-blocking findings.
+  - R1-001 pointed out that L8 had committed the production address. It was replaced by a placeholder before publishing, by amending the unpushed commit.
+  - The remaining findings stay as later work: duplicate order noise; a cwd-relative git checkout hint and its semantics; tests asserting V8 JSON wording; no retry on Windows rename EPERM/EBUSY.

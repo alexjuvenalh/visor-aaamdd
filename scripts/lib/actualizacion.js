@@ -18,55 +18,103 @@ const CAPAS = [
 // Cada capa existe dos veces: la web y la copia de la app Android (Capacitor).
 const DESTINOS = ['visor/geojson', 'www/visor/geojson'];
 
+// Sufijo de la copia provisional que se prepara junto a cada archivo publicado.
+const SUFIJO_PROVISIONAL = '.actualizando';
+
+// La copia falló: el mensaje dice qué pasó y, si quedó algo reemplazado, cómo recuperarlo.
+class ErrorDeCopia extends Error {
+    constructor(mensaje, reemplazados) {
+        super(mensaje);
+        this.name = 'ErrorDeCopia';
+        this.reemplazados = reemplazados;
+    }
+}
+
 function compararIds(a, b) {
     if (typeof a === 'number' && typeof b === 'number') return a - b;
     return String(a).localeCompare(String(b));
 }
 
-function indexarPorId(coleccion, campoId) {
-    const mapa = new Map();
+// Las properties de un elemento; si son null o faltan, un objeto vacío.
+function propiedades(f) {
+    return f && f.properties && typeof f.properties === 'object' ? f.properties : {};
+}
+
+// Agrupa los elementos por ID, en el orden del archivo. Los que no tienen el campo
+// (o lo tienen en null) no se pueden comparar por ID: solo se cuentan.
+function agruparPorId(coleccion, campoId) {
+    const grupos = new Map();
     let duplicados = 0;
+    let sinId = 0;
     for (const f of coleccion.features) {
-        const clave = String(f.properties ? f.properties[campoId] : undefined);
-        if (mapa.has(clave)) duplicados++;
-        else mapa.set(clave, f);
+        const id = propiedades(f)[campoId];
+        if (id === undefined || id === null) {
+            sinId++;
+            continue;
+        }
+        const clave = String(id);
+        const grupo = grupos.get(clave);
+        if (grupo) {
+            grupo.elementos.push(f);
+            duplicados++;
+        } else {
+            grupos.set(clave, { id, elementos: [f] });
+        }
     }
-    return { mapa, duplicados };
+    return { grupos, duplicados, sinId };
+}
+
+// Compara todos los elementos de un mismo ID, en orden: un campo o geometría distinta,
+// un reordenamiento o un duplicado de más o de menos hacen distinto al grupo.
+function compararGrupo(viejos, nuevos) {
+    const campos = new Set();
+    let geometria = false;
+    for (let i = 0; i < Math.min(viejos.length, nuevos.length); i++) {
+        const pVieja = propiedades(viejos[i]);
+        const pNueva = propiedades(nuevos[i]);
+        for (const c of new Set([...Object.keys(pVieja), ...Object.keys(pNueva)])) {
+            if (JSON.stringify(pVieja[c]) !== JSON.stringify(pNueva[c])) campos.add(c);
+        }
+        if (JSON.stringify(viejos[i].geometry) !== JSON.stringify(nuevos[i].geometry)) geometria = true;
+    }
+    const distinto = campos.size > 0 || geometria || viejos.length !== nuevos.length;
+    return { campos: [...campos].sort(), geometria, distinto };
 }
 
 // Compara la capa publicada con la recién exportada, elemento por elemento según su ID.
 function compararCapa(publicada, nueva, campoId) {
-    const antes = indexarPorId(publicada, campoId);
-    const despues = indexarPorId(nueva, campoId);
+    const antes = agruparPorId(publicada, campoId);
+    const despues = agruparPorId(nueva, campoId);
     const altas = [];
     const bajas = [];
     const cambios = [];
 
-    for (const [clave, f] of despues.mapa) {
-        if (!antes.mapa.has(clave)) altas.push(f.properties[campoId]);
+    for (const [clave, grupo] of despues.grupos) {
+        const previo = antes.grupos.get(clave);
+        if (!previo) {
+            altas.push(grupo.id);
+            continue;
+        }
+        const { campos, geometria, distinto } = compararGrupo(previo.elementos, grupo.elementos);
+        if (distinto) cambios.push({ id: grupo.id, campos, geometria });
     }
-    for (const [clave, f] of antes.mapa) {
-        if (!despues.mapa.has(clave)) bajas.push(f.properties[campoId]);
-    }
-    for (const [clave, fNueva] of despues.mapa) {
-        const fVieja = antes.mapa.get(clave);
-        if (!fVieja) continue;
-        const pVieja = fVieja.properties || {};
-        const pNueva = fNueva.properties || {};
-        const campos = [...new Set([...Object.keys(pVieja), ...Object.keys(pNueva)])]
-            .filter((c) => JSON.stringify(pVieja[c]) !== JSON.stringify(pNueva[c]))
-            .sort();
-        const geometria = JSON.stringify(fVieja.geometry) !== JSON.stringify(fNueva.geometry);
-        if (campos.length || geometria) cambios.push({ id: fNueva.properties[campoId], campos, geometria });
+    for (const [clave, grupo] of antes.grupos) {
+        if (!despues.grupos.has(clave)) bajas.push(grupo.id);
     }
 
     altas.sort(compararIds);
     bajas.sort(compararIds);
     cambios.sort((a, b) => compararIds(a.id, b.id));
     const duplicados = { publicada: antes.duplicados, nueva: despues.duplicados };
+    const sinId = { publicada: antes.sinId, nueva: despues.sinId };
     const sinCambios =
-        !altas.length && !bajas.length && !cambios.length && antes.duplicados === despues.duplicados;
-    return { altas, bajas, cambios, duplicados, sinCambios };
+        !altas.length &&
+        !bajas.length &&
+        !cambios.length &&
+        antes.duplicados === despues.duplicados &&
+        !antes.sinId &&
+        !despues.sinId;
+    return { altas, bajas, cambios, duplicados, sinId, sinCambios };
 }
 
 // Resume una lista de ids agrupando los consecutivos: [1,2,3,5] -> "1-3, 5".
@@ -104,30 +152,51 @@ function limpiarTexto(texto) {
     return texto.replace(/\0/g, '').trim();
 }
 
+// Lee una parte del shapefile; si falta o no se puede abrir, lo dice en castellano.
+function leerParteShp(ruta, extension) {
+    try {
+        return fs.readFileSync(ruta);
+    } catch (e) {
+        if (e.code === 'ENOENT') throw new Error(`falta el ${extension}`);
+        throw new Error(`no se puede abrir el ${extension}: ${e.code || e.message}`);
+    }
+}
+
 // Lee un shapefile de puntos (.shp + .dbf) y devuelve coordenadas y atributos de cada punto.
+// Si falta una parte, o está cortada o dañada, lanza un Error con el motivo en castellano.
 function leerPuntosShp(rutaShp) {
     const base = rutaShp.replace(/\.shp$/i, '');
-    const shp = fs.readFileSync(base + '.shp');
-    const dbf = fs.readFileSync(base + '.dbf');
+    const shp = leerParteShp(base + '.shp', '.shp');
+    const dbf = leerParteShp(base + '.dbf', '.dbf');
     const decodificador = new TextDecoder(codificacionDbf(rutaShp));
 
+    if (shp.length < 100) throw new Error('la cabecera del .shp está incompleta');
+    if (dbf.length < 32) throw new Error('la cabecera del .dbf está incompleta');
     const total = dbf.readUInt32LE(4);
     const largoCabecera = dbf.readUInt16LE(8);
     const largoRegistro = dbf.readUInt16LE(10);
+    if (largoCabecera < 32 || largoCabecera > dbf.length) throw new Error('la cabecera del .dbf está incompleta');
+    if (largoCabecera + total * largoRegistro > dbf.length) throw new Error('el .dbf está cortado');
     const campos = [];
     for (let o = 32; o < largoCabecera && dbf[o] !== 0x0d; o += 32) {
         campos.push({ nombre: limpiarTexto(decodificador.decode(dbf.subarray(o, o + 11))), largo: dbf[o + 16] });
     }
     const campoArchivo = campos.find((c) => c.nombre.toLowerCase() === 'archivo');
 
+    // Cada fila del .dbf tiene su registro en el .shp: si falta o se sale del archivo, está cortado.
     const puntos = [];
     let desplazamiento = 100;
-    for (let i = 0; i < total && desplazamiento + 8 <= shp.length; i++) {
+    for (let i = 0; i < total; i++) {
+        if (desplazamiento + 8 > shp.length) throw new Error('el .shp está cortado');
         const largoContenido = shp.readInt32BE(desplazamiento + 4) * 2;
+        if (largoContenido < 4) throw new Error(`el registro ${i + 1} del .shp está dañado`);
+        if (desplazamiento + 8 + largoContenido > shp.length) throw new Error('el .shp está cortado');
         const tipo = shp.readInt32LE(desplazamiento + 8);
+        const esPunto = tipo === 1 || tipo === 11 || tipo === 21;
+        if (esPunto && largoContenido < 20) throw new Error(`el registro ${i + 1} del .shp está dañado`);
         const registro = largoCabecera + i * largoRegistro;
         const borrado = dbf[registro] === 0x2a;
-        if ((tipo === 1 || tipo === 11 || tipo === 21) && !borrado) {
+        if (esPunto && !borrado) {
             const atributos = {};
             let p = registro + 1;
             for (const c of campos) {
@@ -179,29 +248,95 @@ function clasificarFaltantes(faltantes, rada) {
     };
 }
 
-// Decide si se puede copiar: las bajas solo se aceptan con permiso explícito.
+// Decide si se puede copiar: las bajas solo se aceptan con permiso explícito. Los elementos
+// sin ID no figuran en las bajas, así que si la capa nueva tiene menos, la diferencia también cuenta.
 function evaluarAplicacion(comparaciones, { aceptarBajas = false } = {}) {
-    const capasConBajas = Object.entries(comparaciones)
-        .filter(([, c]) => c.bajas.length > 0)
-        .map(([nombre, c]) => `${nombre} (${c.bajas.length})`);
+    const capasConBajas = [];
+    for (const [nombre, c] of Object.entries(comparaciones)) {
+        const sinIdQueFaltan = c.sinId ? Math.max(0, c.sinId.publicada - c.sinId.nueva) : 0;
+        const total = c.bajas.length + sinIdQueFaltan;
+        if (total > 0) capasConBajas.push(`${nombre} (${total})`);
+    }
     return { permitido: capasConBajas.length === 0 || aceptarBajas, capasConBajas };
 }
 
-// Copia las capas pedidas de origen a destino, en web y www, y verifica que queden idénticas.
-function copiarCapas(origenRaiz, destinoRaiz, archivos) {
-    const copiados = [];
-    for (const archivo of archivos) {
-        for (const sub of DESTINOS) {
-            const desde = path.join(origenRaiz, sub, archivo);
-            const hacia = path.join(destinoRaiz, sub, archivo);
-            fs.copyFileSync(desde, hacia);
-            if (!fs.readFileSync(desde).equals(fs.readFileSync(hacia))) {
-                throw new Error(`La copia de ${sub}/${archivo} no quedó idéntica al export.`);
-            }
-            copiados.push(`${sub}/${archivo}`);
+function motivoDe(error) {
+    return error.code || error.message;
+}
+
+// Borra las copias provisionales. Lo que no se puede borrar (por ejemplo, una carpeta
+// que ya ocupaba ese nombre) se deja como está.
+function descartar(sistema, rutas) {
+    for (const ruta of rutas) {
+        try {
+            sistema.unlinkSync(ruta);
+        } catch {
+            // Nada que hacer: no existe o no es una copia nuestra.
         }
     }
-    return copiados;
+}
+
+function mensajeDeCorte(relativo, motivo, reemplazados) {
+    const lineas = [`La copia se cortó al reemplazar ${relativo} (${motivo}).`];
+    if (!reemplazados.length) {
+        lineas.push('No se reemplazó ningún archivo del visor.');
+    } else {
+        lineas.push(`Ya reemplazados: ${reemplazados.join(', ')}.`);
+        lineas.push(
+            `Para recuperar el visor, repetí el comando o restaurá con: git checkout -- ${reemplazados.join(' ')}`,
+        );
+    }
+    return lineas.join('\n');
+}
+
+// Copia las capas pedidas de origen a destino, en web y www, sin dejar el visor a medias:
+// 1. Copia cada archivo a un nombre provisional junto a su destino y verifica los bytes.
+//    Si algo falla, borra lo provisional y no reemplaza ningún archivo publicado.
+// 2. Recién entonces renombra cada copia a su lugar. Si un renombrado falla, se detiene,
+//    borra lo provisional que queda y avisa qué se reemplazó y cómo recuperarlo.
+// Falla con ErrorDeCopia. `sistema` es fs; las pruebas pasan uno que simula fallas.
+function copiarCapas(origenRaiz, destinoRaiz, archivos, sistema = fs) {
+    const copias = [];
+    for (const archivo of archivos) {
+        for (const sub of DESTINOS) {
+            const hacia = path.join(destinoRaiz, sub, archivo);
+            copias.push({
+                relativo: `${sub}/${archivo}`,
+                desde: path.join(origenRaiz, sub, archivo),
+                hacia,
+                provisional: hacia + SUFIJO_PROVISIONAL,
+            });
+        }
+    }
+
+    const preparadas = [];
+    for (const c of copias) {
+        preparadas.push(c.provisional);
+        try {
+            sistema.copyFileSync(c.desde, c.provisional);
+            if (!sistema.readFileSync(c.desde).equals(sistema.readFileSync(c.provisional))) {
+                throw new Error('la copia no quedó idéntica al export');
+            }
+        } catch (e) {
+            descartar(sistema, preparadas);
+            throw new ErrorDeCopia(
+                `No pude preparar la copia de ${c.relativo} (${motivoDe(e)}); no se reemplazó ningún archivo del visor.`,
+                [],
+            );
+        }
+    }
+
+    const reemplazados = [];
+    for (const [i, c] of copias.entries()) {
+        try {
+            sistema.renameSync(c.provisional, c.hacia);
+        } catch (e) {
+            descartar(sistema, copias.slice(i).map((pendiente) => pendiente.provisional));
+            throw new ErrorDeCopia(mensajeDeCorte(c.relativo, motivoDe(e), reemplazados), reemplazados);
+        }
+        reemplazados.push(c.relativo);
+    }
+    return reemplazados;
 }
 
 module.exports = {
@@ -214,4 +349,5 @@ module.exports = {
     clasificarFaltantes,
     evaluarAplicacion,
     copiarCapas,
+    ErrorDeCopia,
 };
