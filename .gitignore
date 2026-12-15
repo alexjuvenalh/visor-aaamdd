@@ -4,18 +4,35 @@ api/node_modules/
 # package.json is needed for deployment
 # package-lock.json
 
-# Third-party libraries (now local for offline mode)
+# Third-party libraries (now local for offline mode).
+# Any other "leaflet" folder stays ignored; in the root and in the app copy (www/)
+# only the listed files are versioned. A plain "leaflet/" rule also ignored
+# www/leaflet, so the app copy lost leaflet.js, leaflet.css and images/.
 leaflet/
-!leaflet/leaflet.js
-!leaflet/leaflet.css
-!leaflet/images/
-!leaflet/leaflet.markercluster.js
-!leaflet/MarkerCluster.css
-!leaflet/MarkerCluster.Default.css
-!leaflet/jszip.min.js
-!leaflet/shpwrite.js
-!leaflet/proj4.js
-!leaflet/togeojson.js
+!/leaflet/
+/leaflet/*
+!/leaflet/leaflet.js
+!/leaflet/leaflet.css
+!/leaflet/images/
+!/leaflet/leaflet.markercluster.js
+!/leaflet/MarkerCluster.css
+!/leaflet/MarkerCluster.Default.css
+!/leaflet/jszip.min.js
+!/leaflet/shpwrite.js
+!/leaflet/proj4.js
+!/leaflet/togeojson.js
+!/www/leaflet/
+/www/leaflet/*
+!/www/leaflet/leaflet.js
+!/www/leaflet/leaflet.css
+!/www/leaflet/images/
+!/www/leaflet/leaflet.markercluster.js
+!/www/leaflet/MarkerCluster.css
+!/www/leaflet/MarkerCluster.Default.css
+!/www/leaflet/jszip.min.js
+!/www/leaflet/shpwrite.js
+!/www/leaflet/proj4.js
+!/www/leaflet/togeojson.js
 leaflet-geoman-develop/
 leaflet-search-master/
 Leaflet.FileLayer-master/
