@@ -4,6 +4,15 @@ const path = require('path');
 
 const app = express();
 const port = process.env.PORT || 3000;
+// Solo escucha en esta máquina: es un servidor local y no debe quedar abierto a la red.
+const host = '127.0.0.1';
+
+// Solo se publican los archivos del visor. El resto del repositorio (android/,
+// scripts/, .git, node_modules, aaamdd/, odd/, www/, ...) responde 404.
+const ARCHIVOS_PUBLICOS = ['/', '/index.html', '/instalar.html'];
+const CARPETAS_PUBLICAS = ['css', 'js', 'jsmapa', 'leaflet', 'visor', 'imagenes', 'SVG', 'apk'];
+// Llaves y archivos .properties nunca se sirven, aunque estén en una carpeta pública.
+const ARCHIVOS_PRIVADOS = /\.(keystore|properties)$/i;
 
 // Gzip/Brotli compression — reduce GeoJSON de 32 MB a ~4 MB
 app.use(compression({
@@ -26,6 +35,7 @@ const cacheOpts = {
     maxAge: '1h',
     etag: true,
     lastModified: true,
+    dotfiles: 'ignore',  // nunca servir ocultos (.git, .env, ...), tampoco dentro de carpetas
     setHeaders: function(res, filePath) {
         // GeoJSON: cache más agresivo (cambian poco)
         if (filePath.endsWith('.json')) {
@@ -34,15 +44,28 @@ const cacheOpts = {
     }
 };
 
-// Serve static files from root
-app.use(express.static(__dirname, cacheOpts));
-
-// Handle SPA or direct file requests
-app.get('/', (req, res) => {
-    res.sendFile(path.join(__dirname, 'index.html'));
+// Rechaza llaves y .properties, y rutas con ":" (en Windows, "archivo::$DATA" abre el mismo archivo)
+app.use((req, res, next) => {
+    let ruta;
+    try {
+        ruta = decodeURIComponent(req.path);
+    } catch (err) {
+        return res.sendStatus(400);
+    }
+    if (ruta.includes(':') || ARCHIVOS_PRIVADOS.test(ruta)) {
+        return res.sendStatus(404);
+    }
+    next();
 });
 
-app.listen(port, () => {
-    console.log(`Visor GIS ANA Madre de Dios - http://localhost:${port}`);
+// Serve static files: solo index.html, instalar.html y las carpetas públicas
+app.get(ARCHIVOS_PUBLICOS, express.static(__dirname, cacheOpts));
+for (const carpeta of CARPETAS_PUBLICAS) {
+    app.use('/' + carpeta, express.static(path.join(__dirname, carpeta), cacheOpts));
+}
+
+const server = app.listen(port, host, () => {
+    const { address, port: puerto } = server.address();
+    console.log(`Visor GIS ANA Madre de Dios - http://${address}:${puerto}`);
     console.log('Compresión gzip activa | Cache 1h |:', __dirname);
 });

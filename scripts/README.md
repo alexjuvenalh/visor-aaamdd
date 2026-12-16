@@ -127,3 +127,7 @@ Antes de subir una APK nueva, `npm run verificar-release` comprueba:
 - que la llave no esté en git.
 
 No modifica nada. Necesita Java y el SDK de Android. El paso a paso para publicar y la regla de la llave de firma están en `android/README.md`.
+
+## Exportar capas base (`scripts/exportar-capas-base.js`)
+
+Toma la conexión de `PGHOST`, `PGPORT`, `PGDATABASE` y `PGUSER` (por defecto `localhost`, `5432`, `aaamadrededios` y `postgres`) y exige `PGPASSWORD`, que nunca se guarda en el repositorio. En PowerShell: `$env:PGPASSWORD = '<contraseña>'; node scripts/exportar-capas-base.js`.

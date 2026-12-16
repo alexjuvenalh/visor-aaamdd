@@ -7,7 +7,13 @@
  * Tablas: geo.aaa, geo.ala, geo.departamento, geo.provincia,
  *         geo.distrito, geo.carta, geo.rio_principal, geo.rio
  * 
- * Uso: node scripts/exportar-capas-base.js
+ * Uso (PowerShell):
+ *   $env:PGPASSWORD = '<contraseña>'; node scripts/exportar-capas-base.js
+ *
+ * Conexión: se lee de las variables de entorno PGHOST, PGPORT, PGDATABASE,
+ * PGUSER y PGPASSWORD (por defecto localhost, 5432, aaamadrededios y postgres).
+ * PGPASSWORD es obligatoria y la contraseña nunca va en el código porque el
+ * repositorio es público; sin ella el script termina con código 1.
  * 
  * Requiere: pg (npm install pg)
  */
@@ -18,12 +24,13 @@ const path = require('path');
 
 const OUT_DIR = path.join(__dirname, '..', 'visor', 'geojson');
 
+// Conexión desde variables de entorno (ver cabecera); la contraseña no se guarda aquí.
 const CONFIG = {
-    host: 'localhost',
-    port: 5432,
-    database: 'aaamadrededios',
-    user: 'postgres',
-    password: 'Aut0ridad1'
+    host: process.env.PGHOST || 'localhost',
+    port: Number(process.env.PGPORT) || 5432,
+    database: process.env.PGDATABASE || 'aaamadrededios',
+    user: process.env.PGUSER || 'postgres',
+    password: process.env.PGPASSWORD
 };
 
 /**
@@ -211,6 +218,13 @@ async function exportarCapa(client, capa) {
 }
 
 async function main() {
+    if (!CONFIG.password) {
+        console.error('❌ Falta la variable de entorno PGPASSWORD (contraseña de PostgreSQL).');
+        console.error('   Definila antes de ejecutar, por ejemplo en PowerShell:');
+        console.error("   $env:PGPASSWORD = '<contraseña>'; node scripts/exportar-capas-base.js");
+        process.exit(1);
+    }
+
     console.log('═══════════════════════════════════════════');
     console.log('  Exportar capas base → GeoJSON');
     console.log('  Destino:', OUT_DIR);
