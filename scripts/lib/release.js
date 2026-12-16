@@ -8,12 +8,14 @@
 const HUELLA_OFICIAL = '762d3b0581a667ce1dc683a1d4213742ab6c1be6226778068c82e1bb59956995';
 const PAQUETE = 'pe.ana.visor';
 
+// Acepta versionCode 8 o versionCode = 8, y versionName con comillas simples o dobles, con o sin =.
+// Lo que no reconoce (por ejemplo, una versión calculada) queda en null.
 function leerVersionGradle(texto) {
-    const codigo = texto.match(/^\s*versionCode\s+(\d+)/m);
-    const nombre = texto.match(/^\s*versionName\s+"([^"]+)"/m);
+    const codigo = texto.match(/^\s*versionCode(?:\s*=\s*|\s+)(\d+)/m);
+    const nombre = texto.match(/^\s*versionName(?:\s*=\s*|\s+)(?:"([^"]+)"|'([^']+)')/m);
     return {
         versionCode: codigo ? Number(codigo[1]) : null,
-        versionName: nombre ? nombre[1] : null,
+        versionName: nombre ? (nombre[1] ?? nombre[2]) : null,
     };
 }
 
@@ -41,6 +43,16 @@ function abreviar(hex) {
     return `${hex.slice(0, 12)}…`;
 }
 
+function escaparParaRegex(texto) {
+    return texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// La versión tiene que aparecer entera: v1.3.10 o v1.3.1.2 no valen por v1.3.1,
+// pero sí un punto final de oración (v1.3.1.).
+function muestraVersion(html, texto) {
+    return new RegExp(`${escaparParaRegex(texto)}(?!\\.?\\d)`).test(html);
+}
+
 function codigoPorId(html, id) {
     const m = html.match(new RegExp(`id="${id}"[^>]*>\\s*([0-9a-fA-F]{64})\\s*<`));
     return m ? m[1].toLowerCase() : null;
@@ -48,15 +60,18 @@ function codigoPorId(html, id) {
 
 // Revisa que instalar.html muestre la versión en sus tres lugares y publique el
 // checksum de la APK y la huella oficial. Devuelve la lista de problemas (vacía si está bien).
+// Sin versionName (build.gradle ilegible) revisa solo el checksum y la huella.
 function revisarInstalar(html, { versionName, sha256Apk, huella = HUELLA_OFICIAL }) {
     const problemas = [];
-    const lugares = [
-        [`APK Firmado - v${versionName}`, 'sello'],
-        [`Descargar APK v${versionName}`, 'botón'],
-        [`Madre de Dios v${versionName}`, 'pie'],
-    ];
-    for (const [texto, lugar] of lugares) {
-        if (!html.includes(texto)) problemas.push(`falta "${texto}" (${lugar})`);
+    if (versionName) {
+        const lugares = [
+            [`APK Firmado - v${versionName}`, 'sello'],
+            [`Descargar APK v${versionName}`, 'botón'],
+            [`Madre de Dios v${versionName}`, 'pie'],
+        ];
+        for (const [texto, lugar] of lugares) {
+            if (!muestraVersion(html, texto)) problemas.push(`falta "${texto}" (${lugar})`);
+        }
     }
 
     const sha = codigoPorId(html, 'sha256-apk');
@@ -76,6 +91,7 @@ function revisarInstalar(html, { versionName, sha256Apk, huella = HUELLA_OFICIAL
 module.exports = {
     HUELLA_OFICIAL,
     PAQUETE,
+    abreviar,
     leerVersionGradle,
     analizarApksigner,
     analizarBadging,

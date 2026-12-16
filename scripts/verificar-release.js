@@ -11,6 +11,7 @@ const { spawnSync } = require('node:child_process');
 const {
     HUELLA_OFICIAL,
     PAQUETE,
+    abreviar,
     leerVersionGradle,
     analizarApksigner,
     analizarBadging,
@@ -18,8 +19,9 @@ const {
 } = require('./lib/release');
 
 const RAIZ = path.resolve(__dirname, '..');
-const APK = path.join(RAIZ, 'apk', 'app-release.apk');
-const APK_COMPILADA = path.join(RAIZ, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
+const APK = 'apk/app-release.apk';
+const APK_COMPILADA = 'android/app/build/outputs/apk/release/app-release.apk';
+const GRADLE = 'android/app/build.gradle';
 const ARCHIVOS_LLAVE = ['android/app/visor-aaa-mdd.keystore', 'android/keystore.properties'];
 
 const AYUDA = `Uso: npm run verificar-release
@@ -58,80 +60,110 @@ function buscarHerramientas(env) {
     return null;
 }
 
-function correr(comando, args) {
-    const r = spawnSync(comando, args, { encoding: 'utf8', cwd: RAIZ });
+function correr(comando, args, cwd) {
+    const r = spawnSync(comando, args, { encoding: 'utf8', cwd });
     return { status: r.status, salida: `${r.stdout || ''}${r.stderr || ''}`, error: r.error };
 }
 
-function main(argv, env) {
+// deps permite probar main sin Java, el SDK ni git: la raíz del repositorio, cómo
+// correr un comando, cómo encontrar apksigner y aapt2, y cómo escribir cada línea.
+function main(argv, env, deps = {}) {
+    const {
+        raiz = RAIZ,
+        correr: ejecutar = (comando, args) => correr(comando, args, raiz),
+        buscarHerramientas: buscar = buscarHerramientas,
+        escribir = (linea) => console.log(linea),
+    } = deps;
     if (argv.includes('-h') || argv.includes('--help')) {
         process.stdout.write(AYUDA);
         return 0;
     }
     let fallas = 0;
-    const ok = (texto) => console.log(`OK     ${texto}`);
+    const ok = (texto) => escribir(`OK     ${texto}`);
     const falla = (texto) => {
         fallas++;
-        console.log(`FALLA  ${texto}`);
+        escribir(`FALLA  ${texto}`);
     };
-    const aviso = (texto) => console.log(`AVISO  ${texto}`);
+    const aviso = (texto) => escribir(`AVISO  ${texto}`);
+    // Lee un archivo del repositorio; si falta o no se puede leer, lo anota como falla y devuelve null.
+    const leer = (relativa) => {
+        try {
+            return fs.readFileSync(path.join(raiz, relativa));
+        } catch (err) {
+            if (err.code === 'ENOENT') falla(`no existe ${relativa}`);
+            else falla(`no pude leer ${relativa} (${err.code || err.message})`);
+            return null;
+        }
+    };
 
-    if (!fs.existsSync(APK)) {
+    const rutaApk = path.join(raiz, APK);
+    if (!fs.existsSync(rutaApk)) {
         falla('no existe apk/app-release.apk');
         return 1;
     }
-    const shaApk = sha256(APK);
+    const shaApk = sha256(rutaApk);
 
     // 1. La APK a publicar es la que salió de la compilación.
-    if (!fs.existsSync(APK_COMPILADA)) aviso('no hay APK compilada para comparar; se revisa solo apk/app-release.apk');
-    else if (sha256(APK_COMPILADA) === shaApk) ok('apk/app-release.apk es la APK compilada');
+    const rutaCompilada = path.join(raiz, APK_COMPILADA);
+    if (!fs.existsSync(rutaCompilada)) aviso('no hay APK compilada para comparar; se revisa solo apk/app-release.apk');
+    else if (sha256(rutaCompilada) === shaApk) ok('apk/app-release.apk es la APK compilada');
     else falla('apk/app-release.apk no es la última APK compilada (android/app/build/outputs/apk/release)');
 
-    const herramientas = buscarHerramientas(env);
+    const herramientas = buscar(env);
     if (!herramientas) {
         falla('no encontré apksigner y aapt2 en el SDK de Android; definí ANDROID_HOME');
         return 1;
     }
 
     // 2. Firmada con la llave oficial.
-    const firma = correr('java', ['-jar', herramientas.apksigner, 'verify', '--verbose', '--print-certs', APK]);
+    const firma = ejecutar('java', ['-jar', herramientas.apksigner, 'verify', '--verbose', '--print-certs', rutaApk]);
     if (firma.error) falla(`no pude ejecutar java: ${firma.error.message}`);
     else {
         const f = analizarApksigner(firma.salida);
         if (!f.verifica || !f.v2) falla('la firma no verifica con el esquema v2');
         else if (f.huellas.length !== 1 || f.huellas[0] !== HUELLA_OFICIAL) {
-            const vistas = f.huellas.map((h) => `${h.slice(0, 12)}…`).join(', ') || 'desconocida';
+            const vistas = f.huellas.map((h) => abreviar(h)).join(', ') || 'desconocida';
             falla(`la firma no es la oficial (huella ${vistas}); quien tenga la app tendría que desinstalarla`);
-        } else ok(`firma oficial (v2, huella ${HUELLA_OFICIAL.slice(0, 12)}…)`);
+        } else ok(`firma oficial (v2, huella ${abreviar(HUELLA_OFICIAL)})`);
     }
 
     // 3. Paquete y versión iguales a build.gradle.
-    const gradle = leerVersionGradle(fs.readFileSync(path.join(RAIZ, 'android', 'app', 'build.gradle'), 'utf8'));
-    const apk = analizarBadging(correr(herramientas.aapt2, ['dump', 'badging', APK]).salida);
+    const textoGradle = leer(GRADLE);
+    const gradle = leerVersionGradle(textoGradle === null ? '' : textoGradle.toString('utf8'));
+    const gradleLegible = gradle.versionCode !== null && gradle.versionName !== null;
+    // Si build.gradle falta, leer ya anotó la falla.
+    if (textoGradle !== null && !gradleLegible) falla(`no pude leer versionCode/versionName de ${GRADLE}`);
+    const apk = analizarBadging(ejecutar(herramientas.aapt2, ['dump', 'badging', rutaApk]).salida);
     if (!apk.paquete) falla('no pude leer el paquete y la versión de la APK con aapt2');
     else if (apk.paquete !== PAQUETE) falla(`el paquete es ${apk.paquete}, se esperaba ${PAQUETE}`);
-    else if (apk.versionCode !== gradle.versionCode || apk.versionName !== gradle.versionName) {
+    else if (!gradleLegible) {
+        // Sin la versión de build.gradle no hay con qué comparar; esa falla ya quedó anotada.
+    } else if (apk.versionCode !== gradle.versionCode || apk.versionName !== gradle.versionName) {
         falla(
             `la APK es ${apk.versionName} (${apk.versionCode}) pero build.gradle dice ${gradle.versionName} (${gradle.versionCode})`,
         );
     } else ok(`versión ${apk.versionName} (versionCode ${apk.versionCode}) igual a build.gradle`);
 
     // 4. Página de instalación al día, en web y www.
-    const web = fs.readFileSync(path.join(RAIZ, 'instalar.html'));
-    const app = fs.readFileSync(path.join(RAIZ, 'www', 'instalar.html'));
-    if (!web.equals(app)) falla('instalar.html y www/instalar.html no son iguales');
-    const problemas = revisarInstalar(web.toString('utf8'), { versionName: gradle.versionName, sha256Apk: shaApk });
-    for (const p of problemas) falla(`instalar.html: ${p}`);
-    if (!problemas.length) ok(`instalar.html muestra v${gradle.versionName}, el SHA-256 de la APK y la huella oficial`);
+    // Si falta una copia, leer ya anotó la falla; el contenido se revisa en instalar.html.
+    const web = leer('instalar.html');
+    const app = leer('www/instalar.html');
+    if (web !== null && app !== null && !web.equals(app)) falla('instalar.html y www/instalar.html no son iguales');
+    if (web !== null) {
+        const problemas = revisarInstalar(web.toString('utf8'), { versionName: gradle.versionName, sha256Apk: shaApk });
+        for (const p of problemas) falla(`instalar.html: ${p}`);
+        const version = gradle.versionName ? `v${gradle.versionName}, ` : '';
+        if (!problemas.length) ok(`instalar.html muestra ${version}el SHA-256 de la APK y la huella oficial`);
+    }
 
     // 5. La llave y sus contraseñas fuera de git.
-    const versionadas = correr('git', ['ls-files', '--', '*.keystore', '*.jks', 'android/keystore.properties']).salida.trim();
-    const sinIgnorar = ARCHIVOS_LLAVE.filter((f) => correr('git', ['check-ignore', '-q', f]).status !== 0);
+    const versionadas = ejecutar('git', ['ls-files', '--', '*.keystore', '*.jks', 'android/keystore.properties']).salida.trim();
+    const sinIgnorar = ARCHIVOS_LLAVE.filter((f) => ejecutar('git', ['check-ignore', '-q', f]).status !== 0);
     if (versionadas) falla(`la llave está en git: ${versionadas.replace(/\s+/g, ', ')}`);
     if (sinIgnorar.length) falla(`git no ignora: ${sinIgnorar.join(', ')}`);
     if (!versionadas && !sinIgnorar.length) ok('la llave y sus contraseñas están fuera de git');
 
-    console.log(fallas ? `\n${fallas} problema(s): no publiques todavía.` : '\nTodo en orden: se puede publicar.');
+    escribir(fallas ? `\n${fallas} problema(s): no publiques todavía.` : '\nTodo en orden: se puede publicar.');
     return fallas ? 1 : 0;
 }
 

@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 
 const {
     HUELLA_OFICIAL,
+    abreviar,
     leerVersionGradle,
     analizarApksigner,
     analizarBadging,
@@ -31,6 +32,20 @@ test('leerVersionGradle lee versionCode y versionName de build.gradle', () => {
     const gradle = 'defaultConfig {\n        versionCode 8\n        versionName "1.3.0"\n    }';
     assert.deepEqual(leerVersionGradle(gradle), { versionCode: 8, versionName: '1.3.0' });
     assert.deepEqual(leerVersionGradle('android { }'), { versionCode: null, versionName: null });
+});
+
+test('leerVersionGradle acepta comillas simples y el signo =', () => {
+    const esperado = { versionCode: 9, versionName: '1.4.0' };
+    assert.deepEqual(leerVersionGradle("versionCode = 9\nversionName '1.4.0'"), esperado);
+    assert.deepEqual(leerVersionGradle('versionCode 9\nversionName = "1.4.0"'), esperado);
+    assert.deepEqual(leerVersionGradle("versionCode=9\nversionName='1.4.0'"), esperado);
+    const calculada = 'versionCode rootProject.ext.versionCode\nversionName rootProject.ext.versionName';
+    assert.deepEqual(leerVersionGradle(calculada), { versionCode: null, versionName: null });
+});
+
+test('abreviar muestra los primeros 12 caracteres de una huella o un checksum', () => {
+    assert.equal(abreviar(HUELLA_OFICIAL), '762d3b0581a6…');
+    assert.equal(abreviar(SHA_APK), '966794bf28c2…');
 });
 
 test('analizarApksigner reconoce firma válida, esquema v2 y huellas sin repetir', () => {
@@ -69,6 +84,34 @@ test('revisarInstalar avisa cada lugar con la versión vieja', () => {
         'falta "APK Firmado - v1.3.0" (sello)',
         'falta "Descargar APK v1.3.0" (botón)',
         'falta "Madre de Dios v1.3.0" (pie)',
+    ]);
+});
+
+test('revisarInstalar no acepta una versión que solo empieza como la esperada', () => {
+    for (const version of ['1.3.10', '1.3.1.2']) {
+        assert.deepEqual(
+            revisarInstalar(pagina({ version }), { versionName: '1.3.1', sha256Apk: SHA_APK }),
+            [
+                'falta "APK Firmado - v1.3.1" (sello)',
+                'falta "Descargar APK v1.3.1" (botón)',
+                'falta "Madre de Dios v1.3.1" (pie)',
+            ],
+            version,
+        );
+    }
+});
+
+test('revisarInstalar acepta un punto final después de la versión', () => {
+    const html = pagina({ version: '1.3.1' }).replace('Madre de Dios v1.3.1<br>', 'Madre de Dios v1.3.1.<br>');
+    assert.deepEqual(revisarInstalar(html, { versionName: '1.3.1', sha256Apk: SHA_APK }), []);
+});
+
+test('revisarInstalar sin versionName revisa solo el checksum y la huella', () => {
+    assert.deepEqual(revisarInstalar(pagina({ version: '1.2.1' }), { versionName: null, sha256Apk: SHA_APK }), []);
+    const html = pagina({ version: '1.2.1', huella: OTRA_HUELLA });
+    assert.deepEqual(revisarInstalar(html, { versionName: null, sha256Apk: 'f'.repeat(64) }), [
+        'el checksum publicado (966794bf28c2…) no coincide con la APK (ffffffffffff…)',
+        'la huella publicada (a702d9d3e30a…) no es la oficial (762d3b0581a6…)',
     ]);
 });
 
