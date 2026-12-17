@@ -13,7 +13,8 @@
  * Conexión: se lee de las variables de entorno PGHOST, PGPORT, PGDATABASE,
  * PGUSER y PGPASSWORD (por defecto localhost, 5432, aaamadrededios y postgres).
  * PGPASSWORD es obligatoria y la contraseña nunca va en el código porque el
- * repositorio es público; sin ella el script termina con código 1.
+ * repositorio es público; sin ella el script termina con código 1. Si PGPORT
+ * no es un número entre 1 y 65535, también termina con código 1 sin conectarse.
  * 
  * Requiere: pg (npm install pg)
  */
@@ -24,10 +25,20 @@ const path = require('path');
 
 const OUT_DIR = path.join(__dirname, '..', 'visor', 'geojson');
 
+// PGPORT vacía o sin definir: 5432. Si no es un número entre 1 y 65535 devuelve
+// null y main() termina con código 1 (antes se usaba 5432 sin avisar).
+function leerPuerto(valor) {
+    const texto = (valor || '').trim();
+    if (texto === '') return 5432;
+    if (!/^\d+$/.test(texto)) return null;
+    const puerto = Number(texto);
+    return puerto >= 1 && puerto <= 65535 ? puerto : null;
+}
+
 // Conexión desde variables de entorno (ver cabecera); la contraseña no se guarda aquí.
 const CONFIG = {
     host: process.env.PGHOST || 'localhost',
-    port: Number(process.env.PGPORT) || 5432,
+    port: leerPuerto(process.env.PGPORT),
     database: process.env.PGDATABASE || 'aaamadrededios',
     user: process.env.PGUSER || 'postgres',
     password: process.env.PGPASSWORD
@@ -218,6 +229,12 @@ async function exportarCapa(client, capa) {
 }
 
 async function main() {
+    if (CONFIG.port === null) {
+        console.error(`❌ PGPORT no es un puerto válido: "${process.env.PGPORT}".`);
+        console.error('   Usá un número entre 1 y 65535, o dejala vacía para usar el 5432.');
+        process.exit(1);
+    }
+
     if (!CONFIG.password) {
         console.error('❌ Falta la variable de entorno PGPASSWORD (contraseña de PostgreSQL).');
         console.error('   Definila antes de ejecutar, por ejemplo en PowerShell:');

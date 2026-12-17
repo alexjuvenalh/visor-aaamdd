@@ -8,6 +8,9 @@
  * 
  * Módulos extraídos: GPS → js/gps.js, Búsqueda → js/search.js,
  * Utilidades → js/util.js
+ *
+ * El HTML de popups, íconos RADA y enlaces a PDF se arma con las funciones del
+ * final (fuera del IIFE), que se prueban en node: scripts/test/web-seguridad.test.js.
  */
 
 (function (window) {
@@ -568,14 +571,7 @@
         // ============================================
 
         function genericPopup(feature, layer) {
-            var p = feature.properties;
-            var content = '';
-            for (var key in p) {
-                if (p[key] !== null && p[key] !== undefined && p[key] !== '') {
-                    content += '<b>' + key + ':</b> ' + sanitize(String(p[key])) + '<br/>';
-                }
-            }
-            layer.bindPopup(content);
+            layer.bindPopup(contenidoPopupGenerico(feature.properties));
         }
 
         function popupFajaMarginal(feature, layer) {
@@ -595,9 +591,7 @@
             content += '<b>Distrito:</b> ' + sanitize(p.distrito) + '<br/>';
             content += '<b>Sector:</b> ' + sanitize(p.sector) + '<br/>';
             content += '<b>Resumen:</b> ' + sanitize(p.resumen) + '<br/>';
-            if (p.archivo) {
-                content += '<b>Archivo:</b> <a target="_blank" href="https://www.ana.gob.pe/sites/default/files/normatividad/files/' + sanitize(p.archivo) + (p.archivo.toLowerCase().endsWith('.pdf') ? '' : '.pdf') + '">📄 Ver PDF</a>';
-            }
+            content += lineaArchivoAna(p.archivo);
             layer.bindPopup(content);
         }
 
@@ -622,9 +616,7 @@
             content += '<b>Distrito:</b> ' + sanitize(p.distrito) + '<br/>';
             content += '<b>Sector:</b> ' + sanitize(p.sector) + '<br/>';
             content += '<b>Resumen:</b> ' + sanitize(p.resumen) + '<br/>';
-            if (p.archivo) {
-                content += '<b>Archivo:</b> <a target="_blank" href="https://www.ana.gob.pe/sites/default/files/normatividad/files/' + sanitize(p.archivo) + (p.archivo.toLowerCase().endsWith('.pdf') ? '' : '.pdf') + '">📄 Ver PDF</a>';
-            }
+            content += lineaArchivoAna(p.archivo);
             layer.bindPopup(content);
         }
 
@@ -650,18 +642,12 @@
             content += '<b>Distrito:</b> ' + sanitize(p.distrito) + '<br/>';
             content += '<b>Sector:</b> ' + sanitize(p.sector) + '<br/>';
             content += '<b>Resumen:</b> ' + sanitize(p.resumen) + '<br/>';
-            if (p.archivo) {
-                content += '<b>Archivo:</b> <a target="_blank" href="https://www.ana.gob.pe/sites/default/files/normatividad/files/' + sanitize(p.archivo) + (p.archivo.toLowerCase().endsWith('.pdf') ? '' : '.pdf') + '">📄 Ver PDF</a>';
-            }
+            content += lineaArchivoAna(p.archivo);
             layer.bindPopup(content);
         }
 
         function radaPointToLayer(feature, latlng) {
-            var uso = (feature.properties.uso || 'OTROS USOS').toUpperCase();
-            var svg = iconosRADA[uso] || iconosRADA['OTROS USOS'];
-            var html = '<div style="text-align:center;line-height:1;">' +
-                '<div style="width:28px;height:28px;">' + svg + '</div>' +
-                '<div style="font-size:9px;font-weight:bold;color:#333;text-shadow:0 0 2px #fff,0 0 2px #fff;margin-top:1px;max-width:70px;word-wrap:break-word;line-height:1.1;">' + uso + '</div></div>';
+            var html = htmlIconoRada(feature.properties.uso);
             return L.marker(latlng, {
                 icon: L.divIcon({ className: 'rada-icono', html: html, iconSize: [80, 44], iconAnchor: [40, 14], popupAnchor: [0, -14] })
             });
@@ -684,14 +670,7 @@
                     content += '<b>' + item[1] + ':</b> ' + sanitize(String(p[item[0]])) + '<br/>';
                 }
             });
-            if (p.archivo) {
-                var archivoLimpio = sanitize(p.archivo);
-                var ext = archivoLimpio.toLowerCase().endsWith('.pdf') ? '' : '.pdf';
-                var prefijo = p.archivo.split('-')[0];
-                var url1 = 'https://filedarh.ana.gob.pe/dir_rada/' + prefijo + '/' + archivoLimpio + ext;
-                var url2 = 'https://snirh.ana.gob.pe/MIDARH/output/Resolucion/' + archivoLimpio + ext;
-                content += '<b>Archivo:</b> <a href="#" onclick="abrirPDF(event,\'' + url1 + '\',\'' + url2 + '\')" style="color:#0066cc;text-decoration:underline;">📄 Ver PDF</a><br/>';
-            }
+            content += lineaArchivoRada(p.archivo);
             content += '</div>';
             layer.bindPopup(content);
         }
@@ -763,12 +742,88 @@
 
 }(window));
 
+// ============================================
+// HTML DE POPUPS E ÍCONOS, Y ENLACES A PDF
+// ============================================
+// Funciones globales (fuera del IIFE) para poder probarlas en node. Todo dato de
+// las capas que va al HTML pasa por sanitize(), y ninguna URL va dentro de código
+// JavaScript (onclick): los enlaces llevan sus URLs en atributos.
+
+// Nombres de PDF que se enlazan: letras y números de cualquier alfabeto, "_", ".",
+// "-", espacio, "°" y "º" (hay datos como "RD N° 0342-2018-ANA-AAA-MDD"). Quedan
+// fuera < > " ' = ( ) & ; / \ y el resto: esos nombres se muestran como texto, sin enlace.
+var ARCHIVO_PDF_VALIDO = /^[\p{L}\p{N}_.\- °º]+$/u;
+
+var URL_PDF_ANA = 'https://www.ana.gob.pe/sites/default/files/normatividad/files/';
+var URL_PDF_RADA = 'https://filedarh.ana.gob.pe/dir_rada/';
+var URL_PDF_RADA_RESPALDO = 'https://snirh.ana.gob.pe/MIDARH/output/Resolucion/';
+
+// Nombre del PDF con extensión .pdf, o null si el nombre no es válido.
+function nombreArchivoPdf(archivo) {
+    var nombre = String(archivo);
+    if (!ARCHIVO_PDF_VALIDO.test(nombre)) return null;
+    return /\.pdf$/i.test(nombre) ? nombre : nombre + '.pdf';
+}
+
+// Línea "Archivo:" de los popups de faja, hitos y uso temporal (PDF en ana.gob.pe).
+function lineaArchivoAna(archivo) {
+    if (!archivo) return '';
+    var nombre = nombreArchivoPdf(archivo);
+    if (!nombre) return '<b>Archivo:</b> ' + sanitize(archivo);
+    var url = URL_PDF_ANA + encodeURIComponent(nombre);
+    return '<b>Archivo:</b> <a target="_blank" rel="noopener noreferrer" href="' + sanitize(url) + '">📄 Ver PDF</a>';
+}
+
+// Línea "Archivo:" del popup RADA. El PDF está en filedarh, en la carpeta del
+// prefijo del nombre, o si no en snirh: abrirPDF elige al tocar el enlace.
+function lineaArchivoRada(archivo) {
+    if (!archivo) return '';
+    var nombre = nombreArchivoPdf(archivo);
+    if (!nombre) return '<b>Archivo:</b> ' + sanitize(archivo) + '<br/>';
+    var prefijo = String(archivo).split('-')[0];
+    var url = URL_PDF_RADA + encodeURIComponent(prefijo) + '/' + encodeURIComponent(nombre);
+    var respaldo = URL_PDF_RADA_RESPALDO + encodeURIComponent(nombre);
+    return '<b>Archivo:</b> <a href="' + sanitize(url) + '" target="_blank" rel="noopener noreferrer"' +
+        ' data-pdf-respaldo="' + sanitize(respaldo) + '" style="color:#0066cc;text-decoration:underline;">📄 Ver PDF</a><br/>';
+}
+
+// HTML del ícono RADA. El uso solo sirve para elegir el ícono; en el texto va escapado.
+function htmlIconoRada(uso) {
+    var clave = String(uso || 'OTROS USOS').toUpperCase();
+    var svg = iconosRADA[clave] || iconosRADA['OTROS USOS'];
+    return '<div style="text-align:center;line-height:1;">' +
+        '<div style="width:28px;height:28px;">' + svg + '</div>' +
+        '<div style="font-size:9px;font-weight:bold;color:#333;text-shadow:0 0 2px #fff,0 0 2px #fff;margin-top:1px;max-width:70px;word-wrap:break-word;line-height:1.1;">' + sanitize(clave) + '</div></div>';
+}
+
+// Popup de las capas base: un renglón por campo con valor; nombre y valor escapados.
+function contenidoPopupGenerico(p) {
+    var content = '';
+    for (var key in p) {
+        if (p[key] !== null && p[key] !== undefined && p[key] !== '') {
+            content += '<b>' + sanitize(key) + ':</b> ' + sanitize(String(p[key])) + '<br/>';
+        }
+    }
+    return content;
+}
+
+// Abre el PDF de RADA: el de filedarh si responde, si no el de snirh. Con noopener y
+// noreferrer la página abierta no puede tocar el visor ni sabe desde dónde se abrió.
 function abrirPDF(e, urlPrimaria, urlFallback) {
     e.preventDefault();
     fetch(urlPrimaria, { method: 'HEAD' })
         .then(function(r) {
-            if (r.ok) { window.open(urlPrimaria, '_blank'); }
-            else { window.open(urlFallback, '_blank'); }
+            if (r.ok) { window.open(urlPrimaria, '_blank', 'noopener,noreferrer'); }
+            else { window.open(urlFallback, '_blank', 'noopener,noreferrer'); }
         })
-        .catch(function() { window.open(urlFallback, '_blank'); });
+        .catch(function() { window.open(urlFallback, '_blank', 'noopener,noreferrer'); });
 }
+
+// Un solo listener para los enlaces "Ver PDF" de RADA de todos los popups
+// (delegación): las URLs se leen de los atributos del enlace tocado.
+function clicEnlacePdf(e) {
+    var enlace = e.target && e.target.closest ? e.target.closest('a[data-pdf-respaldo]') : null;
+    if (!enlace) return;
+    abrirPDF(e, enlace.getAttribute('href'), enlace.getAttribute('data-pdf-respaldo'));
+}
+document.addEventListener('click', clicEnlacePdf);

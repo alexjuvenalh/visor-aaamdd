@@ -37,7 +37,8 @@ $files = @(
     "leaflet\shpwrite.js",
     "leaflet\proj4.js",
     "leaflet\togeojson.js",
-    "imagenes\favicon.png"
+    "imagenes\favicon.png",
+    "imagenes\qr-apk.png"
 )
 
 $geojson = @(

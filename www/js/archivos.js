@@ -97,6 +97,15 @@ function inicializarArchivos() {
     }
 }
 
+// Popup de un elemento del archivo subido: todos sus campos, con nombre y valor
+// escapados (el archivo viene del usuario y puede traer HTML en cualquiera de los dos).
+function contenidoPopupArchivo(props) {
+    props = props || {};
+    var content = '<b>Feature</b><br/>';
+    for (var key in props) content += sanitize(key) + ': ' + sanitize(props[key]) + '<br/>';
+    return content;
+}
+
 function procesarArchivo(file) {
     var ext = file.name.split('.').pop().toLowerCase();
     var reader = new FileReader();
@@ -134,10 +143,7 @@ function procesarArchivo(file) {
             style: { color: '#ff0000', weight: 3 },
             pointToLayer: function(f, latlng) { return L.circleMarker(latlng, { radius: 8, fillColor: '#ff0000', fillOpacity: 1 }); },
             onEachFeature: function(feature, layer) {
-                var props = feature.properties || {};
-                var content = '<b>Feature</b><br/>';
-                for (var key in props) content += key + ': ' + sanitize(props[key]) + '<br/>';
-                layer.bindPopup(content);
+                layer.bindPopup(contenidoPopupArchivo(feature.properties));
             }
         }).addTo(mapa);
         document.getElementById('file-kml').value = '';

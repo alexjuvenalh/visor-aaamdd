@@ -8,12 +8,18 @@
 /**
  * Sanitiza una cadena para uso seguro en HTML (previene XSS).
  * ÚNICA fuente de verdad — eliminada la duplicación anterior.
+ *
+ * Escapa & < > " y ' para que sirva tanto en texto como dentro de un atributo
+ * entre comillas. No usa el DOM. null y undefined devuelven ''.
  */
 function sanitize(str) {
     if (str == null) return '';
-    var div = document.createElement('div');
-    div.textContent = String(str);
-    return div.innerHTML;
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 /**

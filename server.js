@@ -11,8 +11,8 @@ const host = '127.0.0.1';
 // scripts/, .git, node_modules, aaamdd/, odd/, www/, ...) responde 404.
 const ARCHIVOS_PUBLICOS = ['/', '/index.html', '/instalar.html'];
 const CARPETAS_PUBLICAS = ['css', 'js', 'jsmapa', 'leaflet', 'visor', 'imagenes', 'SVG', 'apk'];
-// Llaves y archivos .properties nunca se sirven, aunque estén en una carpeta pública.
-const ARCHIVOS_PRIVADOS = /\.(keystore|properties)$/i;
+// Llaves (.keystore, .jks) y archivos .properties nunca se sirven, aunque estén en una carpeta pública.
+const ARCHIVOS_PRIVADOS = /\.(keystore|jks|properties)$/i;
 
 // Gzip/Brotli compression — reduce GeoJSON de 32 MB a ~4 MB
 app.use(compression({
@@ -44,7 +44,9 @@ const cacheOpts = {
     }
 };
 
-// Rechaza llaves y .properties, y rutas con ":" (en Windows, "archivo::$DATA" abre el mismo archivo)
+// Rechaza llaves y .properties, rutas con ":" (en Windows, "archivo::$DATA" abre el mismo archivo)
+// y rutas con "~" en cualquier tramo (en Windows, el nombre corto 8.3 "ZZ-PRO~1.PRO" abre
+// "zz-prueba.properties" sin que la ruta termine en .properties).
 app.use((req, res, next) => {
     let ruta;
     try {
@@ -52,7 +54,7 @@ app.use((req, res, next) => {
     } catch (err) {
         return res.sendStatus(400);
     }
-    if (ruta.includes(':') || ARCHIVOS_PRIVADOS.test(ruta)) {
+    if (ruta.includes(':') || ruta.includes('~') || ARCHIVOS_PRIVADOS.test(ruta)) {
         return res.sendStatus(404);
     }
     next();

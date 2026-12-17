@@ -15,6 +15,9 @@ const path = require('node:path');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const CARPETAS_PUBLICAS = ['css', 'js', 'jsmapa', 'leaflet', 'visor', 'imagenes', 'SVG', 'apk'];
+// Caché de los archivos del visor (maxAge de 1 hora) y la que server.js les pone a los .json.
+const CACHE_ARCHIVOS = 'public, max-age=3600';
+const CACHE_JSON = 'public, max-age=3600';
 
 let servidor;
 let puerto;
@@ -60,20 +63,37 @@ function conecta(host) {
     });
 }
 
-// Primer archivo no oculto de una carpeta (orden alfabético, sigue por subcarpetas), o null.
-function primerArchivo(carpeta) {
+// Primer archivo no oculto de una carpeta que cumple `acepta(nombre)` (orden
+// alfabético, sigue por subcarpetas), o null.
+function primerArchivo(carpeta, acepta = () => true) {
     if (!fs.existsSync(carpeta)) return null;
     const entradas = fs.readdirSync(carpeta, { withFileTypes: true })
         .filter((e) => !e.name.startsWith('.'))
         .sort((a, b) => a.name.localeCompare(b.name));
     for (const e of entradas) {
-        if (e.isFile()) return path.join(carpeta, e.name);
+        if (e.isFile() && acepta(e.name)) return path.join(carpeta, e.name);
     }
     for (const e of entradas) {
-        const archivo = e.isDirectory() ? primerArchivo(path.join(carpeta, e.name)) : null;
+        const archivo = e.isDirectory() ? primerArchivo(path.join(carpeta, e.name), acepta) : null;
         if (archivo) return archivo;
     }
     return null;
+}
+
+const esJson = (nombre) => nombre.toLowerCase().endsWith('.json');
+
+// Rutas de los src y href locales de una página de la raíz: sin las de otros
+// sitios, las de otros esquemas (data:, mailto:, ...) ni las anclas "#...".
+function referenciasLocales(html) {
+    const base = new URL('http://visor.local/');
+    const rutas = [];
+    for (const m of html.matchAll(/\s(?:src|href)\s*=\s*(["'])(.*?)\1/gi)) {
+        const valor = m[2].trim();
+        if (!valor || valor.startsWith('#')) continue;
+        const destino = new URL(valor, base);
+        if (destino.origin === base.origin) rutas.push(destino.pathname + destino.search);
+    }
+    return rutas;
 }
 
 function url(archivo) {
@@ -191,18 +211,64 @@ test('no sirve llaves, .properties ni carpetas ocultas aunque estén en una carp
     ]), []);
 });
 
+test('no sirve rutas con "~" (nombres cortos 8.3 de Windows) ni llaves .jks', async (t) => {
+    // Con nombres 8.3, "ZZ-PRO~1.PRO" abre "zz-prueba.properties" sin terminar en .properties.
+    const nombre = `prueba-servidor-${process.pid}`;
+    const carpeta = path.join(RAIZ, 'leaflet');
+    const conTilde = path.join(carpeta, `${nombre}~1.js`);
+    const jks = path.join(carpeta, `${nombre}.jks`);
+    t.after(() => {
+        fs.rmSync(conTilde, { force: true });
+        fs.rmSync(jks, { force: true });
+    });
+    fs.writeFileSync(conTilde, 'no publicar\n');
+    fs.writeFileSync(jks, 'no publicar\n');
+
+    assert.deepEqual(await servidas([
+        `/leaflet/${nombre}~1.js`,
+        `/leaflet/${nombre}%7E1.js`,
+        `/leaflet/${nombre}.jks`,
+        `/leaflet/${nombre}.JKS`,
+        '/leaflet/ZZ-PRO~1.PRO',
+    ]), []);
+});
+
+test('todos los src y href locales de index.html e instalar.html responden 200', async () => {
+    const fallas = [];
+    for (const pagina of ['index.html', 'instalar.html']) {
+        const rutas = referenciasLocales(fs.readFileSync(path.join(RAIZ, pagina), 'utf8'));
+        assert.ok(rutas.length > 0, `${pagina} no tiene referencias locales`);
+        for (const ruta of rutas) {
+            const { estado } = await pedir(ruta);
+            if (estado !== 200) fallas.push(`${pagina}: ${ruta} -> ${estado}`);
+        }
+    }
+    assert.deepEqual(fallas, []);
+});
+
 test('sigue sirviendo los archivos del visor con caché de 1 hora y compresión', async () => {
     const rutas = ['/', '/index.html', '/instalar.html'];
     for (const carpeta of CARPETAS_PUBLICAS) {
-        const archivo = primerArchivo(path.join(RAIZ, carpeta));
+        // Los .json tienen su propia caché y se prueban aparte, así que no importa
+        // qué archivo aparece primero en cada carpeta.
+        const archivo = primerArchivo(path.join(RAIZ, carpeta), (nombre) => !esJson(nombre));
         if (archivo) rutas.push(url(archivo));
     }
     for (const ruta of rutas) {
         const r = await pedir(ruta);
         assert.equal(r.estado, 200, ruta);
-        assert.equal(r.cabeceras['cache-control'], 'public, max-age=3600', ruta);
+        assert.equal(r.cabeceras['cache-control'], CACHE_ARCHIVOS, ruta);
         assert.ok(r.cabeceras.etag && r.cabeceras['last-modified'], ruta);
     }
     const comprimida = await pedir('/index.html', { 'accept-encoding': 'gzip' });
     assert.equal(comprimida.cabeceras['content-encoding'], 'gzip');
+});
+
+test('sirve los GeoJSON con la caché de los .json', async () => {
+    const archivo = primerArchivo(path.join(RAIZ, 'visor'), esJson);
+    assert.ok(archivo, 'no hay .json en visor/');
+    const r = await pedir(url(archivo));
+    assert.equal(r.estado, 200);
+    assert.equal(r.cabeceras['cache-control'], CACHE_JSON);
+    assert.ok(r.cabeceras.etag && r.cabeceras['last-modified']);
 });
