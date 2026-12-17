@@ -9,14 +9,18 @@
  *   • Sin internet: timeout 3s → carga datos del APK (offline).
  *   • Web: GitHub CDN responde rápido (distribuido).
  * 
+ * Si una capa principal no carga ni de GitHub ni local, queda vacía, el mapa
+ * arranca igual con las demás y aparece un aviso con el botón "Reintentar".
+ * 
  * Río Principal y Río → lazy load al activar checkbox (jsmapa/index.js).
  */
 
+// titulo: nombre de la casilla en index.html, para el aviso si la capa no carga.
 var PRIMARY_FILES = [
-    { name: 'faja_poligono',  varname: 'faja_poligono',    url: 'visor/geojson/faja_poligono.json' },
-    { name: 'faja_hito',      varname: 'faja_hito',        url: 'visor/geojson/faja_hito.json' },
-    { name: 'uso_temporal',   varname: 'uso_temporal',     url: 'visor/geojson/uso_temporal.json' },
-    { name: 'rada_fuente',    varname: 'rada_por_fuente',  url: 'visor/geojson/rada_fuente.json' }
+    { name: 'faja_poligono',  varname: 'faja_poligono',    titulo: 'Faja Marginal', url: 'visor/geojson/faja_poligono.json' },
+    { name: 'faja_hito',      varname: 'faja_hito',        titulo: 'Hitos Faja',    url: 'visor/geojson/faja_hito.json' },
+    { name: 'uso_temporal',   varname: 'uso_temporal',     titulo: 'Uso Temporal',  url: 'visor/geojson/uso_temporal.json' },
+    { name: 'rada_fuente',    varname: 'rada_por_fuente',  titulo: 'RADA Fuente',   url: 'visor/geojson/rada_fuente.json' }
 ];
 
 var BASE_FILES = [
@@ -79,6 +83,83 @@ function cargarArchivo(file) {
     });
 }
 
+// === AVISO DE CAPAS PRINCIPALES QUE NO CARGARON ===
+var AVISO_CARGA_ID = 'aviso-carga-datos';
+var FIN_AVISO_FALLA = '. El mapa funciona con las demás capas. Revisa tu conexión y toca Reintentar.';
+
+function nombresDeCapas(archivos) {
+    return archivos.map(function(f) { return f.titulo; }).join(', ');
+}
+
+function quitarAvisoCarga() {
+    var aviso = document.getElementById(AVISO_CARGA_ID);
+    if (aviso && aviso.parentNode) aviso.parentNode.removeChild(aviso);
+}
+
+// Aviso fijo arriba del mapa con el texto dado, "Reintentar" (vuelve a pedir las
+// capas pendientes) y "Cerrar".
+function mostrarAvisoCarga(pendientes, texto) {
+    quitarAvisoCarga();
+
+    var aviso = document.createElement('div');
+    aviso.id = AVISO_CARGA_ID;
+    aviso.setAttribute('role', 'alert');
+    aviso.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:10000;' +
+        'width:max-content;max-width:90%;box-sizing:border-box;padding:10px 14px;border-radius:6px;' +
+        'background:#fff3cd;color:#664d03;border:1px solid #ffc107;box-shadow:0 2px 8px rgba(0,0,0,0.3);' +
+        'font-family:sans-serif;font-size:14px;text-align:center;';
+
+    var mensaje = document.createElement('div');
+    mensaje.style.cssText = 'margin-bottom:8px;';
+    mensaje.textContent = texto;
+
+    var reintentar = document.createElement('button');
+    reintentar.type = 'button';
+    reintentar.textContent = 'Reintentar';
+    reintentar.style.cssText = 'padding:6px 14px;border:none;border-radius:4px;background:#ffc107;color:#000;font-weight:bold;cursor:pointer;';
+    reintentar.addEventListener('click', function() { reintentarCarga(pendientes, reintentar); });
+
+    var cerrar = document.createElement('button');
+    cerrar.type = 'button';
+    cerrar.textContent = 'Cerrar';
+    cerrar.style.cssText = 'margin-left:8px;padding:6px 10px;border:1px solid #664d03;border-radius:4px;background:transparent;color:#664d03;cursor:pointer;';
+    cerrar.addEventListener('click', quitarAvisoCarga);
+
+    aviso.appendChild(mensaje);
+    aviso.appendChild(reintentar);
+    aviso.appendChild(cerrar);
+    document.body.appendChild(aviso);
+}
+
+// Vuelve a pedir solo las capas que fallaron (GitHub y luego local). Si cargan,
+// recarga el visor para que el mapa las arme completas. Si siguen fallando, el
+// aviso queda y no se recarga: en la web, recargar sin conexión dejaría al usuario
+// sin visor. Nunca vuelve a disparar 'datos-cargados'.
+function reintentarCarga(pendientes, boton) {
+    boton.disabled = true; // los toques mientras reintenta no se suman
+    boton.textContent = 'Reintentando...';
+    Promise.all(pendientes.map(cargarArchivo)).then(function(resultados) {
+        var siguen = pendientes.filter(function(f, i) { return !resultados[i].ok; });
+        if (siguen.length > 0) {
+            mostrarAvisoCarga(siguen, '⚠️ Todavía no se pudieron cargar: ' + nombresDeCapas(siguen) + FIN_AVISO_FALLA);
+            return;
+        }
+        console.log('✅ Capas recuperadas: ' + nombresDeCapas(pendientes) + '. Recargando el visor...');
+        if (confirmarRecarga()) {
+            window.location.reload();
+        } else {
+            mostrarAvisoCarga(pendientes, '✅ Ya se pueden cargar: ' + nombresDeCapas(pendientes) + '. Toca Reintentar para recargar el visor y verlas.');
+        }
+    });
+}
+
+// Recargar borra el recorrido GPS: si hay uno, se pregunta antes.
+function confirmarRecarga() {
+    var gps = AppState.gps;
+    var hayRecorrido = gps && gps.trackCoords && gps.trackCoords.length > 0;
+    return !hayRecorrido || confirm('Las capas ya cargaron. Para verlas se recargará el visor y se perderá el recorrido GPS actual. ¿Recargar ahora?');
+}
+
 function cargarDatos() {
     var mapDiv = document.getElementById('map');
     if (mapDiv) {
@@ -93,8 +174,14 @@ function cargarDatos() {
     // FASE 1: capas principales → mostrar mapa enseguida
     Promise.all(PRIMARY_FILES.map(cargarArchivo))
         .then(function(resultados) {
-            var exitos = resultados.filter(function(r) { return r.ok; }).length;
-            var fallos = resultados.filter(function(r) { return !r.ok; }).length;
+            var fallidas = PRIMARY_FILES.filter(function(f, i) { return !resultados[i].ok; });
+
+            // Una capa principal que no cargó queda vacía: el mapa arranca igual con las
+            // demás (jsmapa/index.js espera a que existan faja_poligono y faja_hito).
+            fallidas.forEach(function(f) {
+                AppState.data[f.varname] = { type: 'FeatureCollection', features: [] };
+                window[f.varname] = AppState.data[f.varname];
+            });
 
             AppState.data.rada_por_derecho = AppState.data.rada_por_derecho || { type: 'FeatureCollection', features: [] };
             window.rada_por_derecho = AppState.data.rada_por_derecho;
@@ -112,6 +199,10 @@ function cargarDatos() {
 
             // Disparar el mapa — YA, sin esperar capas base
             window.dispatchEvent(new Event('datos-cargados'));
+
+            if (fallidas.length > 0) {
+                mostrarAvisoCarga(fallidas, '⚠️ No se pudieron cargar: ' + nombresDeCapas(fallidas) + FIN_AVISO_FALLA);
+            }
 
             // FASE 2: capas base en segundo plano (no bloquean)
             Promise.all(BASE_FILES.map(cargarArchivo))

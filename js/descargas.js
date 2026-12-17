@@ -13,6 +13,13 @@ var coloresRADA = {
     'TURÍSTICO': 'ffff00ff'      // Rosa
 };
 
+// === ESCAPADO PARA KML ===
+// Texto dentro de <![CDATA[ ]]>: un "]]>" en los datos cerraría la sección antes
+// de tiempo, así que se parte en dos secciones seguidas.
+function cdataKML(texto) {
+    return '<![CDATA[' + String(texto).replace(/\]\]>/g, ']]]]><![CDATA[>') + ']]>';
+}
+
 // Convertir GeoJSON a KML para RADA con categorización por Uso
 function geojsonToKMLRADA(geojson) {
     var kml = '<?xml version="1.0" encoding="UTF-8"?>\n';
@@ -34,7 +41,7 @@ function geojsonToKMLRADA(geojson) {
         kml += '    <IconStyle>\n';
         kml += '      <color>' + color + '</color>\n';
         kml += '      <scale>0.5</scale>\n';
-        kml += '      <Icon><href>http://maps.google.com/mapfiles/kml/paddle/wht-circle.png</href></Icon>\n';
+        kml += '      <Icon><href>https://maps.google.com/mapfiles/kml/paddle/wht-circle.png</href></Icon>\n';
         kml += '    </IconStyle>\n';
         // Letra pequeña
         kml += '    <LabelStyle><color>' + color + '</color><scale>0.5</scale></LabelStyle>\n';
@@ -49,7 +56,7 @@ function geojsonToKMLRADA(geojson) {
         
         // Solo mostrar Uso como nombre
         kml += '  <Placemark>\n';
-        kml += '    <name><![CDATA[' + uso + ']]></name>\n';
+        kml += '    <name>' + cdataKML(uso) + '</name>\n';
         kml += '    <styleUrl>#' + styleId + '</styleUrl>\n';
         
         // Generar description solo con campos importantes
@@ -59,14 +66,21 @@ function geojsonToKMLRADA(geojson) {
             if (feature.properties[key]) desc += key + ': ' + feature.properties[key] + '\n';
         });
         
-        // Agregar link PDF si existe
+        // Agregar link PDF si existe, con la misma regla que los popups del mapa
+        // (nombreArchivoPdf y URL_PDF_RADA en jsmapa/index.js; sanitize en util.js):
+        // un nombre que no es válido va como texto escapado, sin enlace.
         if (feature.properties.archivo) {
-            var pdfUrl = 'https://filedarh.ana.gob.pe/dir_rada/' + feature.properties.archivo.split('-')[0] + '/' + feature.properties.archivo;
-                if (!feature.properties.archivo.toLowerCase().endsWith('.pdf')) pdfUrl += '.pdf';
-                desc += '\n<a href="' + pdfUrl + '">📄 Ver PDF</a>';
+            var archivo = feature.properties.archivo;
+            var nombrePdf = nombreArchivoPdf(archivo);
+            if (nombrePdf) {
+                var pdfUrl = URL_PDF_RADA + encodeURIComponent(String(archivo).split('-')[0]) + '/' + encodeURIComponent(nombrePdf);
+                desc += '\n<a href="' + sanitize(pdfUrl) + '">📄 Ver PDF</a>';
+            } else {
+                desc += '\nArchivo: ' + sanitize(archivo);
+            }
         }
         
-        kml += '    <description><![CDATA[' + desc + ']]></description>\n';
+        kml += '    <description>' + cdataKML(desc) + '</description>\n';
         
         if (feature.geometry.type === 'Point') {
             var coords = feature.geometry.coordinates;
@@ -128,7 +142,7 @@ function geojsonToKML(geojson, nombreCapa, tipoCapa) {
         kml += '    <IconStyle>\n';
         kml += '      <color>ff800080</color>\n';
         kml += '      <scale>0.6</scale>\n';
-        kml += '      <Icon><href>http://maps.google.com/mapfiles/kml/paddle/wht-circle.png</href></Icon>\n';
+        kml += '      <Icon><href>https://maps.google.com/mapfiles/kml/paddle/wht-circle.png</href></Icon>\n';
         kml += '    </IconStyle>\n';
         kml += '    <LabelStyle>\n';
         kml += '      <color>ff800080</color>\n';
@@ -149,7 +163,7 @@ function geojsonToKML(geojson, nombreCapa, tipoCapa) {
         }
         
         kml += '  <Placemark>\n';
-        kml += '    <name><![CDATA[' + nombre + ']]></name>\n';
+        kml += '    <name>' + cdataKML(nombre) + '</name>\n';
         // Para hitos (puntos), usar estilo de círculo
         var styleRef = (tipoCapa === 'hito' && feature.geometry.type === 'Point') ? '#hito-icon' : '#' + tipoCapa;
         kml += '    <styleUrl>' + styleRef + '</styleUrl>\n';
@@ -158,7 +172,7 @@ function geojsonToKML(geojson, nombreCapa, tipoCapa) {
         for (var key in feature.properties) {
             if (feature.properties[key]) desc += key + ': ' + feature.properties[key] + '\n';
         }
-        kml += '    <description><![CDATA[' + desc + ']]></description>\n';
+        kml += '    <description>' + cdataKML(desc) + '</description>\n';
         
         if (feature.geometry.type === 'Point') {
             var coords = feature.geometry.coordinates;
@@ -184,7 +198,7 @@ function geojsonToKML(geojson, nombreCapa, tipoCapa) {
             var centroLat = sumLat / ring.length;
             
             kml += '  <Placemark>\n';
-            kml += '    <name><![CDATA[' + feature.properties.numero_resolucion + ']]></name>\n';
+            kml += '    <name>' + cdataKML(feature.properties.numero_resolucion) + '</name>\n';
             kml += '    <styleUrl>#uso-resolucion</styleUrl>\n';
             kml += '    <Point><coordinates>' + centroLng + ',' + centroLat + ',0</coordinates></Point>\n';
             kml += '  </Placemark>\n';
@@ -193,6 +207,75 @@ function geojsonToKML(geojson, nombreCapa, tipoCapa) {
     
     kml += '</Document>\n</kml>';
     return kml;
+}
+
+// === GUARDAR ARCHIVOS: WEB Y APP ===
+// En la web se descarga con un enlace <a download> a un blob. Dentro de la app
+// Android ese enlace no hace nada: el archivo se escribe en la caché de la app
+// (carpeta compartir/, la única que expone file_paths.xml) y se abre el menú
+// Compartir para guardarlo o enviarlo. Los plugins se usan desde el objeto
+// global Capacitor, como el GPS en gps.js.
+var CARPETA_COMPARTIR = 'compartir';
+
+// Plugins Filesystem y Share de la app, o null en la web.
+function pluginsDeArchivos() {
+    var cap = window.Capacitor;
+    if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform()) return null;
+    var plugins = cap.Plugins || {};
+    return plugins.Filesystem && plugins.Share ? plugins : null;
+}
+
+// contenido: texto (KML, GeoJSON, GPX, CSV) o Blob (el .zip del SHP).
+function descargarArchivo(nombre, contenido, tipo) {
+    var plugins = pluginsDeArchivos();
+    if (plugins) return compartirArchivo(plugins, nombre, contenido);
+    var blob = typeof contenido === 'string' ? new Blob([contenido], { type: tipo }) : contenido;
+    descargarConEnlace(nombre, blob);
+    return Promise.resolve();
+}
+
+function descargarConEnlace(nombre, blob) {
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = nombre;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(function() { URL.revokeObjectURL(link.href); }, 10000);
+}
+
+// Filesystem.writeFile recibe los binarios en base64.
+function blobABase64(blob) {
+    return blob.arrayBuffer().then(function(buffer) {
+        var bytes = new Uint8Array(buffer);
+        var binario = '';
+        for (var i = 0; i < bytes.length; i += 0x8000) {
+            binario += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        }
+        return btoa(binario);
+    });
+}
+
+function compartirArchivo(plugins, nombre, contenido) {
+    var datos = typeof contenido === 'string'
+        ? Promise.resolve({ data: contenido, encoding: 'utf8' })
+        : blobABase64(contenido).then(function(base64) { return { data: base64 }; });
+
+    return datos.then(function(d) {
+        var opciones = { path: CARPETA_COMPARTIR + '/' + nombre, data: d.data, directory: 'CACHE', recursive: true };
+        if (d.encoding) opciones.encoding = d.encoding;
+        return plugins.Filesystem.writeFile(opciones);
+    }).then(function(resultado) {
+        return plugins.Share.share({ title: nombre, dialogTitle: 'Guardar o compartir', files: [resultado.uri] })
+            .catch(function(err) {
+                // Cerrar el menú Compartir sin elegir nada no es un error.
+                if (err && /cancel/i.test(err.message || '')) return;
+                throw err;
+            });
+    }).catch(function(err) {
+        console.error('[Descargas] No se pudo guardar ' + nombre, err);
+        alert('No se pudo guardar el archivo ' + nombre + '.\n' + ((err && err.message) || ''));
+    });
 }
 
 // Descargar como KML
@@ -209,16 +292,8 @@ function descargarCapa(capa) {
     }
     
     // Si es RADA, usar función especial con categorización por Uso
-    if (capa === 'rada') {
-        var kml = geojsonToKMLRADA(geojson);
-    } else {
-        var kml = geojsonToKML(geojson, nombre, tipo);
-    }
-    var blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' });
-    var link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = nombre + '_' + Date.now() + '.kml';
-    link.click();
+    var kml = capa === 'rada' ? geojsonToKMLRADA(geojson) : geojsonToKML(geojson, nombre, tipo);
+    descargarArchivo(nombre + '_' + Date.now() + '.kml', kml, 'application/vnd.google-earth.kml+xml');
 }
 
 // Descargar como SHP real (usa @mapbox/shp-write + JSZip)
@@ -251,24 +326,18 @@ function descargarCapaShp(capa) {
             
             var resultado = shpwrite.zip(geojson, opciones);
             
-            function descargarBlob(blob) {
-                var link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = nombre + '_' + Date.now() + '.zip';
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-                setTimeout(function() { URL.revokeObjectURL(link.href); }, 10000);
-            }
+            var descargarZip = function(blob) {
+                return descargarArchivo(nombre + '_' + Date.now() + '.zip', blob, 'application/zip');
+            };
             
             // shpwrite.zip puede devolver blob directo o Promise
             if (resultado && typeof resultado.then === 'function') {
-                resultado.then(descargarBlob).catch(function(err) {
+                resultado.then(descargarZip).catch(function(err) {
                     console.error('Error generando SHP:', err);
                     descargarComoGeoJSON(geojson, nombre);
                 });
             } else if (resultado) {
-                descargarBlob(resultado);
+                descargarZip(resultado);
             } else {
                 descargarComoGeoJSON(geojson, nombre);
             }
@@ -284,13 +353,6 @@ function descargarCapaShp(capa) {
 
 function descargarComoGeoJSON(geojson, nombre) {
     var jsonStr = JSON.stringify(geojson, null, 2);
-    var blob = new Blob([jsonStr], { type: 'application/json' });
-    var link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = nombre + '_' + Date.now() + '.geojson';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(function() { URL.revokeObjectURL(link.href); }, 10000);
+    descargarArchivo(nombre + '_' + Date.now() + '.geojson', jsonStr, 'application/json');
     alert('No se pudo generar el SHP. Se descargó como GeoJSON.\n\nPara convertir a SHP, usa QGIS: Capa → Importar → Guardar como → Shapefile');
 }
