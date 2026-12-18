@@ -1,7 +1,8 @@
 'use strict';
 
 // Lógica de la actualización mensual del visor: comparar capas por ID,
-// leer el SHP de RADA, redondear coordenadas, describir los archivos en
+// leer el SHP de RADA, redondear coordenadas, ocultar los documentos de
+// personas naturales en uso_temporal, describir los archivos en
 // version.json y copiar las capas aprobadas a web y www.
 // No toca la base de datos ni git.
 
@@ -61,6 +62,63 @@ function redondearCoordenadas(coleccion) {
             f && typeof f === 'object' && f.geometry ? { ...f, geometry: redondearGeometria(f.geometry) } : f,
         ),
     };
+}
+
+// Datos personales: uso_temporal no publica el número de documento de una persona natural,
+// es decir el DNI y el RUC que empieza con 10, que lleva el DNI adentro. El RUC de las
+// empresas (20...) queda.
+const OCULTO = '********';
+
+// El número que sigue a "DNI" (también "D.N.I." o "DNIs"; con "N°", "Nº", "Nro." o ":"
+// opcionales y cualquier espacio), con todos sus dígitos aunque los separen puntos o guiones.
+const DNI_EN_TEXTO = /(\bD\.?N\.?I\.?S?\s*:?\s*(?:N(?:RO|O)?\.?\s*[°º]?\s*:?\s*)?)\d+(?:[.-]\d+)*/gi;
+
+// Un RUC de persona natural dentro de un texto: 11 dígitos seguidos que empiezan con 10.
+const RUC_10_EN_TEXTO = /(?<!\d)10\d{9}(?!\d)/g;
+
+// Cambia por ******** los dígitos del número que sigue a "DNI" y los de todo RUC 10 de un
+// texto; el resto del texto queda igual. Aplicarla dos veces da lo mismo. Lo que no es
+// texto (null, por ejemplo) se devuelve tal cual.
+function ocultarDocumentosEnTexto(texto) {
+    if (typeof texto !== 'string') return texto;
+    return texto.replace(DNI_EN_TEXTO, (_, antes) => antes + OCULTO).replace(RUC_10_EN_TEXTO, OCULTO);
+}
+
+// Un número de documento de persona natural: un DNI (8 dígitos, o el tipo dice DNI) o un
+// RUC de 11 dígitos que empieza con 10. Se ignoran espacios, puntos y guiones.
+function esDocumentoDePersona(tipo, numero) {
+    const digitos = String(numero).replace(/[\s.-]/g, '');
+    if (/^\d{8}$/.test(digitos) || /^10\d{9}$/.test(digitos)) return true;
+    return typeof tipo === 'string' && tipo.replace(/[\s.]/g, '').toUpperCase() === 'DNI';
+}
+
+// Copia de uso_temporal sin los números de documento de personas naturales: si es de una
+// persona natural, numero_documento queda en null y, en resumen, esos números quedan como
+// ********. El RUC 20, las demás properties, el orden de las claves y la geometría no
+// cambian; la colección recibida tampoco. Aplicarla dos veces da lo mismo.
+function ocultarDocumentos(coleccion) {
+    return {
+        ...coleccion,
+        features: coleccion.features.map((f) => {
+            const p = f && typeof f === 'object' ? f.properties : null;
+            if (!p || typeof p !== 'object') return f;
+            const cambios = {};
+            const numero = p.numero_documento;
+            const conNumero = numero !== null && numero !== undefined && String(numero).trim() !== '';
+            if (conNumero && esDocumentoDePersona(p.tipo_documento, numero)) cambios.numero_documento = null;
+            const resumen = ocultarDocumentosEnTexto(p.resumen);
+            if (resumen !== p.resumen) cambios.resumen = resumen;
+            // Son claves que ya existen: el spread las deja en su lugar.
+            return Object.keys(cambios).length ? { ...f, properties: { ...p, ...cambios } } : f;
+        }),
+    };
+}
+
+// Lo que se compara y se publica de una capa exportada: las coordenadas redondeadas a 6
+// decimales y, en uso_temporal, sin los números de documento de personas naturales.
+function prepararCapa(nombre, coleccion) {
+    const redondeada = redondearCoordenadas(coleccion);
+    return nombre === 'uso_temporal' ? ocultarDocumentos(redondeada) : redondeada;
 }
 
 // Contenido de version.json: `generado` (fecha ISO) y, por archivo, sha256, bytes y
@@ -404,6 +462,9 @@ module.exports = {
     DESTINOS,
     ARCHIVO_VERSION,
     redondearCoordenadas,
+    ocultarDocumentosEnTexto,
+    ocultarDocumentos,
+    prepararCapa,
     crearVersion,
     textoVersion,
     compararCapa,

@@ -868,6 +868,26 @@ test('Popups: faja, hitos, uso temporal y RADA muestran el mismo HTML que antes'
     assert.equal(htmlDelPopup(geojsonDe(v, d.rada_por_fuente).getLayers()[0]), POPUP_RADA);
 });
 
+test('Popups: uso temporal con el número de documento oculto (null) no muestra "null" ni un renglón vacío', async () => {
+    const datos = datosDePrueba();
+    datos.uso_temporal = coleccion([
+        poligono({ ...PROPS_USO, numero_documento: null }, -69.1, -12.5),
+        poligono({ ...PROPS_USO, tipo_documento: null, numero_documento: null }, -69.0, -12.5),
+        poligono({ ...PROPS_USO, tipo_documento: 'RUC', numero_documento: '20123456789' }, -68.9, -12.5),
+    ]);
+    const v = visorConDatosGlobales({ datosGlobales: datos });
+    v.$('chkAut').click();
+    await esperar();
+    await esperar();
+    const capas = geojsonDe(v, v.s.AppState.data.uso_temporal).getLayers();
+    const [dni, sinDocumento, ruc] = capas.map((capa) => htmlDelPopup(capa));
+    const documento = '<b>Documento:</b> DNI 12345678<br/>';
+    assert.equal(dni, POPUP_USO.replace(documento, '<b>Documento:</b> DNI<br/>'));
+    assert.equal(sinDocumento, POPUP_USO.replace(documento, ''));
+    assert.equal(ruc, POPUP_USO.replace(documento, '<b>Documento:</b> RUC 20123456789<br/>'), 'el RUC de una empresa se ve como antes');
+    for (const html of [dni, sinDocumento, ruc]) assert.doesNotMatch(html, /null/i);
+});
+
 // =================================================================================
 // Íconos RADA y etiquetas
 // =================================================================================
@@ -1213,6 +1233,25 @@ test('Búsqueda: los campos de antes siguen encontrando y el mapa va al resultad
         await buscar(v, texto);
         const feature = v.s.AppState.data[datos].features[indice];
         await hasta(() => fueAlResultado(v, feature), `${texto}: el mapa va al resultado`);
+    }
+});
+
+test('Búsqueda: un número de documento oculto (null) no se encuentra; el RUC de una empresa sí', async () => {
+    const datos = datosDePrueba();
+    // El primero tenía el DNI 45678912, que se publica en null.
+    datos.uso_temporal = coleccion([
+        poligono({ ...PROPS_USO, numero_documento: null }, -69.1, -12.5),
+        poligono({ ...PROPS_USO, tipo_documento: 'RUC', numero_documento: '20987654321' }, -69.0, -12.5),
+    ]);
+    for (const [texto, estado] of [
+        ['45678912', 'Sin resultados para "45678912".'],
+        ['null', 'Sin resultados para "null".'],
+        ['20987654321', '1 resultado para "20987654321" (Uso Temporal).'],
+    ]) {
+        const v = visorConDatos();
+        await buscar(v, texto);
+        await terminarCargas(v, principalesDe(datos));
+        await hasta(() => estadoDeBusqueda(v) === estado, `${texto}: ${estado}`);
     }
 });
 

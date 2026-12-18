@@ -754,6 +754,146 @@ test('con coordenadas de hasta 6 decimales, el reporte, la salida de --aplicar y
     }
 });
 
+// uso_temporal tal como lo exporta producción: con los números de documento.
+function usoConDocumentos() {
+    return coleccion([
+        elemento('id_poligono_aut', 20, 0, 0, {
+            nombre_o_razon_social: 'JUAN PEREZ',
+            tipo_documento: 'DNI',
+            numero_documento: '12345678',
+            resumen: 'OTORGAR A JUAN PEREZ, CON DNI N° 12345678, EL USO TEMPORAL',
+            sector: 'A',
+        }),
+        elemento('id_poligono_aut', 21, 1, 1, {
+            nombre_o_razon_social: 'LUIS DIAZ',
+            tipo_documento: 'RUC',
+            numero_documento: '10123456789',
+            resumen: 'OTORGAR A LUIS DIAZ, CON RUC N° 10123456789',
+            sector: 'B',
+        }),
+        elemento('id_poligono_aut', 22, 2, 2, {
+            nombre_o_razon_social: 'MINERA S.A.C.',
+            tipo_documento: 'RUC',
+            numero_documento: '20123456789',
+            resumen: 'OTORGAR A MINERA S.A.C., CON RUC N° 20123456789',
+            sector: 'C',
+        }),
+    ]);
+}
+
+// Lo que se publica: sin el DNI ni el RUC 10, ni en su campo ni en el resumen.
+function usoOculto() {
+    const uso = usoConDocumentos();
+    Object.assign(uso.features[0].properties, {
+        numero_documento: null,
+        resumen: 'OTORGAR A JUAN PEREZ, CON DNI N° ********, EL USO TEMPORAL',
+    });
+    Object.assign(uso.features[1].properties, { numero_documento: null, resumen: 'OTORGAR A LUIS DIAZ, CON RUC N° ********' });
+    return uso;
+}
+
+const sha256De = (texto) => crypto.createHash('sha256').update(texto).digest('hex');
+
+test('con --aplicar, uso_temporal se publica sin los números de DNI ni de RUC 10; el RUC 20 y lo demás quedan', (t) => {
+    const nuevas = capasBase();
+    nuevas['uso_temporal.json'] = usoConDocumentos();
+    const esc = prepararEscenario({ nuevas, shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    // El visor publicaba los números, como antes de ocultarlos.
+    for (const sub of SUBS) {
+        fs.writeFileSync(path.join(esc.visor, sub, 'uso_temporal.json'), JSON.stringify(usoConDocumentos()));
+    }
+    const antes = fotografiar(esc.visor);
+    const shp = 'SHP de RADA (2 puntos): todos están en producción.\n';
+    const r = correr(esc, ['--host', HOST, '--aplicar']);
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, '');
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            'faja_poligono: sin cambios (2)\n' +
+            'faja_hito: sin cambios (2)\n' +
+            'uso_temporal: 3 -> 3 | altas 0 | bajas 0 | cambios 2 (numero_documento 2, resumen 2)\n' +
+            'rada_fuente: sin cambios (2)\n' +
+            '\n' +
+            shp +
+            '\n' +
+            'Copiado a web y www: uso_temporal.json.\n' +
+            'Git queda en tus manos: revisá con git status y decidí el commit.\n',
+    );
+    const despues = fotografiar(esc.visor);
+    const oculto = JSON.stringify(usoOculto());
+    assert.deepEqual(sinVersion(despues), {
+        ...antes,
+        'visor/geojson/uso_temporal.json': oculto,
+        'www/visor/geojson/uso_temporal.json': oculto,
+    });
+    assert.deepEqual(JSON.parse(despues['visor/geojson/version.json']).archivos['uso_temporal.json'], {
+        sha256: sha256De(oculto),
+        bytes: Buffer.byteLength(oculto),
+        features: 3,
+    });
+
+    // El mes siguiente, la misma exportación ya no cuenta como cambio.
+    const otraVez = correr(esc, ['--host', HOST, '--aplicar']);
+    assert.equal(otraVez.status, 0);
+    assert.equal(otraVez.stderr, '');
+    assert.equal(
+        otraVez.stdout,
+        ENCABEZADO +
+            'faja_poligono: sin cambios (2)\n' +
+            'faja_hito: sin cambios (2)\n' +
+            'uso_temporal: sin cambios (3)\n' +
+            'rada_fuente: sin cambios (2)\n' +
+            '\n' +
+            shp +
+            '\n' +
+            'El visor ya está al día.\n',
+    );
+    assert.deepEqual(fotografiar(esc.visor), despues, 'no copia nada');
+});
+
+test('sin DNI ni RUC 10 en uso_temporal, las capas se copian con los mismos bytes que exportó producción, como antes', (t) => {
+    const nuevas = nuevasSinBajas();
+    // Una empresa (RUC 20) y otros números en el resumen: no hay nada que ocultar.
+    nuevas['uso_temporal.json'] = coleccion([
+        elemento('id_poligono_aut', 20, 0, 0, {
+            tipo_documento: 'RUC',
+            numero_documento: '20123456789',
+            resumen: 'OTORGAR A MINERA S.A.C., CON RUC N° 20123456789 (RD N° 0112-2021, CUT 12345-2021)',
+        }),
+    ]);
+    // Las otras capas se publican como antes, aunque su resumen nombre un DNI.
+    nuevas['faja_hito.json'].features[2].properties.resumen = 'SOLICITADO POR JUAN PEREZ, CON DNI N° 12345678';
+    const esc = prepararEscenario({ nuevas, shp: [...SHP_AB, { archivo: 'C.pdf', x: -69.3, y: -12.3 }] });
+    t.after(() => limpiar(esc));
+    const r = correr(esc, ['--host', HOST, '--aplicar']);
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, '');
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            'faja_poligono: sin cambios (2)\n' +
+            'faja_hito: 2 -> 3 | altas 1 (12) | bajas 0 | cambios 1 (archivo 1)\n' +
+            'uso_temporal: 1 -> 1 | altas 0 | bajas 0 | cambios 1 (numero_documento 1, resumen 1, tipo_documento 1)\n' +
+            'rada_fuente: 2 -> 3 | altas 1 (32) | bajas 0 | cambios 0\n' +
+            '\n' +
+            'SHP de RADA (3 puntos): todos están en producción.\n' +
+            '\n' +
+            'Copiado a web y www: faja_hito.json, uso_temporal.json, rada_fuente.json.\n' +
+            'Git queda en tus manos: revisá con git status y decidí el commit.\n',
+    );
+    for (const sub of SUBS) {
+        for (const archivo of ['faja_hito.json', 'uso_temporal.json', 'rada_fuente.json']) {
+            assert.equal(
+                fs.readFileSync(path.join(esc.visor, sub, archivo), 'utf8'),
+                JSON.stringify(nuevas[archivo]),
+                `${sub}/${archivo}: los mismos bytes que exportó producción`,
+            );
+        }
+    }
+});
+
 test('la línea de una capa muestra los duplicados', (t) => {
     const nuevas = capasBase();
     nuevas['faja_poligono.json'].features.push(elemento('id_poligono_faja_marginal', 2, 1, 1));

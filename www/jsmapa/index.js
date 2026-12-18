@@ -1023,12 +1023,23 @@ function contenidoPopupHito(p) {
     return content;
 }
 
+// "Documento: DNI 12345678". El número de una persona natural (DNI o RUC 10) se publica
+// en null (scripts/lib/actualizacion.js): entonces va solo el tipo, y si tampoco hay tipo,
+// el renglón no se muestra.
+function lineaDocumentoUso(p) {
+    var partes = [p.tipo_documento, p.numero_documento].filter(function(v) {
+        return v !== null && v !== undefined && String(v).trim() !== '';
+    });
+    if (!partes.length) return '';
+    return '<b>Documento:</b> ' + partes.map(function(v) { return sanitize(v); }).join(' ') + '<br/>';
+}
+
 function contenidoPopupUso(p) {
     p = p || {};
     var content = '';
     content += '<b>Clase:</b> ' + sanitize(p.clase_resolucion) + '<br/>';
     content += '<b>Usuario:</b> ' + sanitize(p.nombre_o_razon_social) + '<br/>';
-    content += '<b>Documento:</b> ' + sanitize(p.tipo_documento) + ' ' + sanitize(p.numero_documento) + '<br/>';
+    content += lineaDocumentoUso(p);
     content += '<b>Resolución:</b> ' + sanitize(p.numero_resolucion) + '<br/>';
     content += '<b>Fecha:</b> ' + sanitize(p.fecha_resolucion) + '<br/>';
     content += '<b>CUT:</b> ' + sanitize(p.cut) + '<br/>';

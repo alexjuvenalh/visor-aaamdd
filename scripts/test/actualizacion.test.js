@@ -14,6 +14,8 @@ const {
     DESTINOS,
     ARCHIVO_VERSION,
     redondearCoordenadas,
+    ocultarDocumentos,
+    ocultarDocumentosEnTexto,
     crearVersion,
     textoVersion,
     compararCapa,
@@ -577,4 +579,74 @@ test('copiarCapas avisa que no reemplazó nada si falla el primer renombrado', (
         [],
     );
     assert.deepEqual(contenidoDe(destino), DESTINO_VIEJO);
+});
+
+// --- Datos personales en uso_temporal ------------------------------------------------
+
+// Un elemento de uso_temporal, con las properties en el orden del export.
+function uso(id, tipo, numero, resumen) {
+    return punto(id, -69.1, -12.1, {
+        nombre_o_razon_social: 'TITULAR DE PRUEBA',
+        tipo_documento: tipo,
+        numero_documento: numero,
+        resumen,
+        sector: 'SECTOR 1',
+    });
+}
+
+test('ocultarDocumentos deja en null el número de DNI y de RUC 10; el RUC 20 y todo lo demás quedan igual', () => {
+    const entrada = coleccion([
+        uso(1, 'DNI', '12345678', 'OTORGAR A JUAN PEREZ, CON DNI N° 12345678, EL USO TEMPORAL'),
+        uso(2, 'DNI', '1234567', 'OTORGAR A ANA ROJAS, IDENTIFICADA CON DNI Nº 1234567'),
+        uso(3, null, 87654321, 'OTORGAR A LUIS DIAZ'),
+        uso(4, 'RUC', '10123456789', 'OTORGAR A LUIS DIAZ, CON RUC N° 10123456789'),
+        uso(5, 'RUC', '20123456789', 'OTORGAR A MINERA S.A.C., CON RUC N° 20123456789 (RD N° 0112-2021, CUT 12345-2021)'),
+        uso(6, 'DNI', null, null),
+        { type: 'Feature', properties: null, geometry: null },
+    ]);
+    const original = JSON.stringify(entrada);
+    const oculta = ocultarDocumentos(entrada);
+    assert.equal(JSON.stringify(entrada), original, 'no modifica la colección recibida');
+    const esperada = coleccion([
+        uso(1, 'DNI', null, 'OTORGAR A JUAN PEREZ, CON DNI N° ********, EL USO TEMPORAL'),
+        uso(2, 'DNI', null, 'OTORGAR A ANA ROJAS, IDENTIFICADA CON DNI Nº ********'),
+        uso(3, null, null, 'OTORGAR A LUIS DIAZ'),
+        uso(4, 'RUC', null, 'OTORGAR A LUIS DIAZ, CON RUC N° ********'),
+        uso(5, 'RUC', '20123456789', 'OTORGAR A MINERA S.A.C., CON RUC N° 20123456789 (RD N° 0112-2021, CUT 12345-2021)'),
+        uso(6, 'DNI', null, null),
+        { type: 'Feature', properties: null, geometry: null },
+    ]);
+    // Como texto, para comparar también el orden de las claves.
+    assert.equal(JSON.stringify(oculta), JSON.stringify(esperada));
+    assert.equal(JSON.stringify(ocultarDocumentos(oculta)), JSON.stringify(oculta), 'aplicarla dos veces da lo mismo');
+});
+
+test('ocultarDocumentosEnTexto cambia por ******** los dígitos del número que sigue a "DNI" y de todo RUC 10', () => {
+    const casos = [
+        ['CON DNI N° 12345678, EL USO', 'CON DNI N° ********, EL USO'],
+        ['CON DNI Nº 1234567.', 'CON DNI Nº ********.'],
+        ['IDENTIFICADO CON DNI 12345678 Y', 'IDENTIFICADO CON DNI ******** Y'],
+        ['DNI N°12345678', 'DNI N°********'],
+        ['DNI N °  12345678', 'DNI N °  ********'],
+        ['DNI: 12345678/DNI: N° 87654321', 'DNI: ********/DNI: N° ********'],
+        ['con dni nº 12345678', 'con dni nº ********'],
+        ['D.N.I. N° 12.345.678', 'D.N.I. N° ********'],
+        ['CON RUC N° 10123456789 Y', 'CON RUC N° ******** Y'],
+        ['RUC: 10123456789, 10987654321', 'RUC: ********, ********'],
+        // Quedan igual: el RUC de una empresa y los números que no son un documento.
+        ['CON RUC N° 20123456789', 'CON RUC N° 20123456789'],
+        ['RD N° 0112-2021-ANA-AAA.MDD, CUT 12345-2021, 101234567890 M2', 'RD N° 0112-2021-ANA-AAA.MDD, CUT 12345-2021, 101234567890 M2'],
+        ['', ''],
+    ];
+    for (const [texto, esperado] of casos) {
+        assert.equal(ocultarDocumentosEnTexto(texto), esperado, texto);
+        assert.equal(ocultarDocumentosEnTexto(esperado), esperado, `${texto}: aplicarla dos veces da lo mismo`);
+    }
+    assert.equal(ocultarDocumentosEnTexto(null), null);
+});
+
+test('la capa publicada uso_temporal no tiene números de DNI ni de RUC 10', () => {
+    const texto = fs.readFileSync(path.join(__dirname, '..', '..', 'visor', 'geojson', 'uso_temporal.json'), 'utf8');
+    // Sin assert.equal: si falla, el mensaje no muestra ningún número de documento.
+    assert.ok(JSON.stringify(ocultarDocumentos(JSON.parse(texto))) === texto, 'ocultarlos de nuevo no cambia ni un byte');
 });

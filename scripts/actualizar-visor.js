@@ -2,7 +2,8 @@
 'use strict';
 
 // Actualización mensual del visor: exporta las capas desde la base de producción
-// a una carpeta temporal, redondea sus coordenadas a 6 decimales, las compara por
+// a una carpeta temporal, redondea sus coordenadas a 6 decimales, oculta en
+// uso_temporal los números de documento de personas naturales, las compara por
 // ID con las publicadas y, solo con --aplicar, las copia a web y www junto con
 // version.json. Nunca toca git ni escribe en la base.
 
@@ -14,7 +15,7 @@ const {
     CAPAS,
     DESTINOS,
     ARCHIVO_VERSION,
-    redondearCoordenadas,
+    prepararCapa,
     crearVersion,
     textoVersion,
     compararCapa,
@@ -55,6 +56,10 @@ archivos publicados. Si falla, dice cuáles quedaron reemplazados y cómo recupe
 Las coordenadas se redondean a 6 decimales (unos 10 cm), sin simplificar: la
 comparación ya usa las redondeadas y --aplicar copia las capas así, junto con
 visor/geojson/version.json, que la app usa para bajar los datos nuevos.
+
+En uso_temporal no se publica el número de documento de una persona natural:
+el DNI y el RUC que empieza con 10 quedan en null y, en el resumen, sus dígitos
+se cambian por ********. El RUC de las empresas (20...) queda.
 
 Códigos de salida: 0 bien, 1 error, 2 copia frenada por bajas.
 `;
@@ -212,7 +217,7 @@ function actualizar({ host, raizVisor, dirSisgeoalfa, generador, rutaShp, tempor
     const lineasCapas = [];
     const avisos = [];
     const aCopiar = [];
-    // Por archivo, los bytes y elementos de la capa exportada (ya redondeada) y de la publicada.
+    // Por archivo, los bytes y elementos de la capa exportada (ya preparada) y de la publicada.
     const exportadas = {};
     const publicadas = {};
     let radaNueva = null;
@@ -248,13 +253,15 @@ function actualizar({ host, raizVisor, dirSisgeoalfa, generador, rutaShp, tempor
         // Si la copia www falta o no se puede leer, cuenta como distinta y --aplicar la repone.
         const publicadasIguales = mismoContenido(bytesPubWeb, pubWww);
 
-        // Se compara y se publica con las coordenadas redondeadas a 6 decimales (unos 10 cm):
-        // lo que cambia después del sexto decimal no cuenta como cambio.
-        const redondeada = redondearCoordenadas(nueva);
-        exportadas[capa.archivo] = { bytes: Buffer.from(JSON.stringify(redondeada)), features: redondeada.features.length };
+        // Se compara y se publica la capa preparada. Sus coordenadas van redondeadas a 6
+        // decimales (unos 10 cm): lo que cambia después del sexto decimal no cuenta como
+        // cambio. En uso_temporal van ocultos los números de DNI y de RUC 10, así que
+        // ocultarlos no cuenta como cambio cada mes.
+        const preparada = prepararCapa(capa.nombre, nueva);
+        exportadas[capa.archivo] = { bytes: Buffer.from(JSON.stringify(preparada)), features: preparada.features.length };
         publicadas[capa.archivo] = { bytes: bytesPubWeb, features: publicada.features.length };
 
-        const c = compararCapa(publicada, redondeada, capa.id);
+        const c = compararCapa(publicada, preparada, capa.id);
         comparaciones[capa.nombre] = c;
         lineasCapas.push(lineaCapa(capa.nombre, publicada.features.length, nueva.features.length, c));
         if (!publicadasIguales) {
@@ -285,7 +292,7 @@ function actualizar({ host, raizVisor, dirSisgeoalfa, generador, rutaShp, tempor
         );
     }
     const archivos = aCopiar.map((c) => c.archivo);
-    // Se copian las capas redondeadas y version.json, que describe las cuatro capas como
+    // Se copian las capas preparadas y version.json, que describe las cuatro capas como
     // quedan publicadas. version.json va último: se reemplaza después de las capas.
     const version = textoVersion(
         crearVersion(

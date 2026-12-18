@@ -5,7 +5,7 @@
 ## Qué hace
 
 1. **Exporta** `faja_poligono`, `faja_hito`, `uso_temporal` y `rada_fuente` desde la base de producción a una carpeta temporal. Usa el generador de Sisgeoalfa (`../Sisgeoalfa/scripts/generar-geojson.js`), que solo lee la base y toma las credenciales de la configuración de Sisgeoalfa; este comando solo le cambia el host.
-2. **Compara** cada capa por ID con la que publica el visor: altas, bajas, cambios de campos y de geometría. Antes redondea las coordenadas exportadas a 6 decimales (ver [Coordenadas redondeadas y `version.json`](#coordenadas-redondeadas-y-versionjson)).
+2. **Compara** cada capa por ID con la que publica el visor: altas, bajas, cambios de campos y de geometría. Antes redondea las coordenadas exportadas a 6 decimales (ver [Coordenadas redondeadas y `version.json`](#coordenadas-redondeadas-y-versionjson)) y, en `uso_temporal`, oculta los números de documento de personas naturales (ver [Datos personales en `uso_temporal`](#datos-personales-en-uso_temporal)).
 3. **Revisa el SHP de RADA** y avisa si tiene puntos que producción todavía no tiene. Es solo un aviso: si no indicás el SHP o no se puede leer, lo omite y sigue.
 4. **Copia**, solo con `--aplicar`, las capas que cambiaron a la web (`visor/geojson`) y a la app (`www/visor/geojson`), con las coordenadas redondeadas, y actualiza `version.json` en las dos carpetas. Primero muestra el reporte completo y prepara todas las copias; recién después reemplaza los archivos publicados.
 
@@ -93,6 +93,16 @@ Con `--aplicar`, además de las capas, se escribe `version.json` en `visor/geojs
 `generado` es la fecha y hora (UTC) del `--aplicar`; por archivo van el SHA-256, el tamaño en bytes y la cantidad de elementos. `version.json` se reemplaza al final, después de las capas.
 
 La app Android lo usa para tener los datos al día sin una APK nueva: abre con los datos que trae la APK y, en segundo plano, compara su `version.json` con el publicado en GitHub. Si el de GitHub es más nuevo, baja de a una las capas que cambiaron y solo guarda las que tienen exactamente el SHA-256 de `version.json`, se pueden leer y tienen su cantidad de elementos. Si GitHub todavía entrega una copia vieja, no la guarda y lo vuelve a intentar en el arranque siguiente. Desde ahí las usa en lugar de las de la APK (una capa que ya estaba abierta cambia en el arranque siguiente), siempre que sean más nuevas que las de la APK. Por eso, después de `--aplicar`, el commit y el push publican los datos nuevos para la web y para la app.
+
+## Datos personales en `uso_temporal`
+
+El visor no publica el número de documento de una persona natural. Al preparar `uso_temporal`, antes de comparar y de copiar:
+
+- `numero_documento` queda en `null` si es un DNI (8 dígitos, o `tipo_documento` dice DNI) o un RUC de 11 dígitos que empieza con 10, que lleva el DNI adentro;
+- en `resumen`, los dígitos del número que sigue a "DNI" (con "N°", "Nº" o ":" opcionales) y los de todo número de 11 dígitos que empieza con 10 se cambian por `********`;
+- el RUC de las empresas (20…), el resto del texto y las demás properties no cambian, y las claves quedan en el mismo orden.
+
+Aplicarlo dos veces da lo mismo, así que el reporte no muestra esos números como un cambio cada mes. El popup muestra solo el tipo ("Documento: DNI") y la búsqueda ya no encuentra esos números.
 
 ## Bajas
 

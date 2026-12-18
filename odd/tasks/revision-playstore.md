@@ -17,6 +17,11 @@ Review details live in Engram topics visor/security-review-2026-12, visor/reliab
   - icon: "si tu lo creas ahora despues lo puedo reemplazar con otro??" (the parent designs one now; it can be replaced in any later version);
   - personal data: "Ocultar solo los DNI; mantener RUC (Recomendado)".
   - Public contact e-mail for the privacy policy and the Play listing: "el correo es alexjuvenalh@gmail.com".
+- S8: After seeing the icon contact sheet:
+  - icon: "Quiero cambios" (details pending from the user);
+  - RUC 10: "Ocultar también los RUC 10 (Recomendado)". RUC 10 numbers belong to natural persons and embed their DNI; company RUC 20 numbers stay visible.
+- S9: DNI found in other layers: "En todas las capas (Recomendado)". Mask DNI and RUC 10 as "********" everywhere: uso_temporal numero_documento and resumen, rada_fuente.documento, and the faja_hito and faja_poligono resumen. RUC 20 stays.
+  - Icon: "No, esperá el mío". The user will supply the icon. The parent's provisional design is backed up in %LOCALAPPDATA%\Temp\visor-icono-provisorio and was NOT committed; the original assets were restored.
 
 ## Tasks
 - T0 | S3 | Phase 0: remove the hardcoded password; restrict server.js | DONE, commit 1b7d4fa.
@@ -133,7 +138,9 @@ Review details live in Engram topics visor/security-review-2026-12, visor/reliab
   - Web: imagenes/favicon.png, imagenes/apple-touch-icon.png (180), imagenes/icono-192.png, imagenes/icono-512.png, imagenes/icono-maskable-512.png.
   - Play: recursos/play/icono-512.png and recursos/play/grafico-1024x500.png, with the name "Visor Hídrico MDD" and a short tagline.
   - Use a temporary sharp install in TMP, not a project dependency.
-- T10 | S7 | Phase 3C: hide DNI numbers, keep RUC, in uso_temporal | pending. Risk: item 2 (personal data).
+- T10 | S7, S8, S9 | Phase 3C: hide DNI numbers and RUC starting with 10, keep RUC 20 | uso_temporal DONE (numero_documento nulled, resumen masked, prepararCapa in actualizar; 240/240). rada_fuente.documento and the faja_hito/faja_poligono resumen are pending (S9) as T10b. Risk: item 2 (personal data).
+- T10b | S9 | Phase 3C bis: apply the same masking (ocultarDocumentosEnTexto) to rada_fuente.documento and to the faja_hito and faja_poligono resumen, in actualizar and in the current data. Report unclassified 8-digit numbers without printing them | pending.
+- T9 (redo) | S9 | The user supplied the icon; the parent redrew it as vector recursos/icono.svg (full) and recursos/gota.svg (drop only), and the user approved it: "Sí, usalo". Generate every asset from these SVGs with a committed generator script.
   - The actualizar pipeline blanks the document number of natural persons (DNI) and keeps companies' RUC, in the current data too.
   - version.json is regenerated.
   - Popups, search and downloads never show a DNI.
