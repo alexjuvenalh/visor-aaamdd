@@ -139,12 +139,18 @@ Review details live in Engram topics visor/security-review-2026-12, visor/reliab
   - Play: recursos/play/icono-512.png and recursos/play/grafico-1024x500.png, with the name "Visor Hídrico MDD" and a short tagline.
   - Use a temporary sharp install in TMP, not a project dependency.
 - T10 | S7, S8, S9 | Phase 3C: hide DNI numbers and RUC starting with 10, keep RUC 20 | uso_temporal DONE (numero_documento nulled, resumen masked, prepararCapa in actualizar; 240/240). rada_fuente.documento and the faja_hito/faja_poligono resumen are pending (S9) as T10b. Risk: item 2 (personal data).
-- T10b | S9 | Phase 3C bis: apply the same masking (ocultarDocumentosEnTexto) to rada_fuente.documento and to the faja_hito and faja_poligono resumen, in actualizar and in the current data. Report unclassified 8-digit numbers without printing them | pending.
+- T10b | S9 | Phase 3C bis: apply the same masking (ocultarDocumentosEnTexto) to rada_fuente.documento and to the faja_hito and faja_poligono resumen, in actualizar and in the current data. Report unclassified 8-digit numbers without printing them | DONE in 63d583d (245/245).
+  - Masked: RADA 1344 DNI, 212 RUC 10 and 11 bare 8-digit numbers; faja_hito 113 DNI; faja_poligono 2 DNI.
+  - Kept: 24 property-registry numbers ("PARTIDA REGISTRAL"), RUC 20 (682) and RUC 17 (2).
+  - Open question for the user: 4 Carnet de extranjería and 1 Pasaporte in RADA are still visible.
 - T9 (redo) | S9 | The user supplied the icon; the parent redrew it as vector recursos/icono.svg (full) and recursos/gota.svg (drop only), and the user approved it: "Sí, usalo". Generate every asset from these SVGs with a committed generator script.
   - The actualizar pipeline blanks the document number of natural persons (DNI) and keeps companies' RUC, in the current data too.
   - version.json is regenerated.
   - Popups, search and downloads never show a DNI.
-- T11 | S1 | Phase 3D: update the 12 vulnerable production dependencies (non-major fixes), including critical @capacitor/android; run `npx cap sync`; compile-check | pending. Risk: item 5.
+- T11 | S1 | Phase 3D: update the 12 vulnerable production dependencies (non-major fixes), including critical @capacitor/android; run `npx cap sync`; compile-check | DONE.
+  - Capacitor android, core and cli are now 8.7.1; compression 1.8.2; express 4.22.3; tar, cross-spawn, @xmldom and qs are patched. 245/245 tests; the debug build passes; the local server works.
+  - Two moderate advisories remain: glob 13.0.7 and minimatch 10.2.6, under @capacitor/cli > rimraf 6.1.3. They are build-time only, not shipped in the app or the web, and their fixes need majors that rimraf does not allow.
+  - Risk: item 5.
 - T12 | S2 | Phase 3E: iPhone PWA | pending.
   - Web manifest with display standalone and the new icons; a service worker with a safe update strategy (no stale pinning; data stays on demand); apple-touch-icon and iOS meta tags; viewport-fit=cover plus safe areas.
   - iPhone install steps in instalar.html.
