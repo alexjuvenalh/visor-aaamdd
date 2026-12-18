@@ -788,3 +788,15 @@ test('App: el sha256 que la app calcula sobre el texto de cada capa publicada es
         assert.equal(capa.features.length, version.archivos[`${nombre}.json`].features, `${nombre}: sale de lo guardado`);
     }
 });
+
+test('App: lo guardado con la misma fecha que la APK, o sin fecha, no se usa y se borra', async () => {
+    for (const generado of [VERSION_APK.generado, null]) {
+        const encabezados = { 'x-visor-features': '7' };
+        if (generado) encabezados['x-visor-generado'] = generado;
+        const almacen = new Map([[local('faja_hito'), { texto: JSON.stringify(datos('faja_hito', 7, 'guardado')), encabezados }]]);
+        const e = crearEntorno({ app: true, almacen, manuales: [VERSION_GITHUB] });
+        assert.equal((await e.s.Datos.cargar('faja_hito')).features[0].properties.origen, 'local');
+        await calma();
+        assert.equal(almacen.has(local('faja_hito')), false);
+    }
+});
