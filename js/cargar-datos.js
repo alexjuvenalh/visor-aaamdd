@@ -1,222 +1,457 @@
 /**
- * cargador-datos.js — Cargador dinámico de datos GeoJSON
- * 
- * FASE 1: 4 capas principales (eager) → dispara el mapa enseguida.
- * FASE 2: 9 capas base (background) → cargan sin bloquear.
- * 
- * GitHub primero (timeout 3s), local como fallback.
- *   • Con internet: GitHub responde → datos frescos sin recompilar APK.
- *   • Sin internet: timeout 3s → carga datos del APK (offline).
- *   • Web: GitHub CDN responde rápido (distribuido).
- * 
- * Si una capa principal no carga ni de GitHub ni local, queda vacía, el mapa
- * arranca igual con las demás y aparece un aviso con el botón "Reintentar".
- * 
+ * cargar-datos.js — Cargador de datos GeoJSON del visor
+ *
+ * Capas principales (faja_poligono, faja_hito, uso_temporal, rada_fuente): se cargan
+ * bajo demanda, al activarlas o al buscar. Ninguna se precarga: el mapa arranca enseguida.
+ *
+ * Contrato (lo usan jsmapa/index.js y js/search.js):
+ *   • Datos.cargar(nombre) → Promise de una FeatureCollection. Memoizada: las llamadas
+ *     simultáneas comparten un solo pedido y, una vez cargada, devuelve siempre la misma
+ *     promesa. Nunca falla: si la capa no carga, resuelve con una FeatureCollection vacía
+ *     (nueva, sin tocar las globales) y muestra el aviso con "Reintentar"; la próxima
+ *     llamada vuelve a pedirla.
+ *   • Datos.cargado(nombre) → true si la capa ya cargó.
+ *   • Al cargar, llena AppState.data y window como antes: faja_poligono, faja_hito,
+ *     uso_temporal y rada_por_fuente (la capa 'rada_fuente').
+ *   • 'datos-cargados' se dispara una sola vez, después de 'load', sin esperar capas.
+ *
+ * Web: solo los archivos del mismo sitio (visor/geojson), nunca GitHub.
+ * App (Capacitor): abre al instante con los archivos que trae la APK. En segundo plano
+ * compara visor/geojson/version.json de GitHub con el de la APK, baja de a uno los
+ * archivos que cambiaron, los valida y los guarda en Cache Storage. Desde ahí (una capa
+ * ya abierta, en el arranque siguiente) se usa lo guardado, solo si es más nuevo que lo
+ * de la APK; si está dañado, se vuelve a la APK. Las fallas en segundo plano no
+ * muestran aviso.
+ *
+ * Capas base (9): se cargan en segundo plano al arrancar, del mismo sitio o de la APK.
  * Río Principal y Río → lazy load al activar checkbox (jsmapa/index.js).
  */
 
-// titulo: nombre de la casilla en index.html, para el aviso si la capa no carga.
-var PRIMARY_FILES = [
-    { name: 'faja_poligono',  varname: 'faja_poligono',    titulo: 'Faja Marginal', url: 'visor/geojson/faja_poligono.json' },
-    { name: 'faja_hito',      varname: 'faja_hito',        titulo: 'Hitos Faja',    url: 'visor/geojson/faja_hito.json' },
-    { name: 'uso_temporal',   varname: 'uso_temporal',     titulo: 'Uso Temporal',  url: 'visor/geojson/uso_temporal.json' },
-    { name: 'rada_fuente',    varname: 'rada_por_fuente',  titulo: 'RADA Fuente',   url: 'visor/geojson/rada_fuente.json' }
-];
+(function (window) {
+    'use strict';
 
-var BASE_FILES = [
-    { name: 'aaa',            varname: 'aaa',              url: 'visor/geojson/aaa.json' },
-    { name: 'ala',            varname: 'ala',              url: 'visor/geojson/ala.json' },
-    { name: 'departamento',   varname: 'departamento',     url: 'visor/geojson/departamento.json' },
-    { name: 'provincia',      varname: 'provincia',        url: 'visor/geojson/provincia.json' },
-    { name: 'distrito',       varname: 'distrito',         url: 'visor/geojson/distrito.json' },
-    { name: 'carta',          varname: 'carta',            url: 'visor/geojson/carta.json' },
-    { name: 'lago_laguna',    varname: 'lago_laguna',      url: 'visor/geojson/lago_laguna.json' },
-    { name: 'cuenca_transf',  varname: 'cuenca_transfronteriza', url: 'visor/geojson/cuenca_transfronteriza.json' },
-    { name: 'unidad_hidro',   varname: 'unidad_hidrografica', url: 'visor/geojson/unidad_hidrografica.json' }
-];
+    // titulo: nombre de la casilla en index.html, para el aviso si la capa no carga.
+    var PRIMARY_FILES = [
+        { name: 'faja_poligono',  varname: 'faja_poligono',    titulo: 'Faja Marginal', url: 'visor/geojson/faja_poligono.json' },
+        { name: 'faja_hito',      varname: 'faja_hito',        titulo: 'Hitos Faja',    url: 'visor/geojson/faja_hito.json' },
+        { name: 'uso_temporal',   varname: 'uso_temporal',     titulo: 'Uso Temporal',  url: 'visor/geojson/uso_temporal.json' },
+        { name: 'rada_fuente',    varname: 'rada_por_fuente',  titulo: 'RADA Fuente',   url: 'visor/geojson/rada_fuente.json' }
+    ];
 
-var GITHUB_BASE = 'https://raw.githubusercontent.com/alexjuvenalh/visor-aaamdd/master/';
+    var BASE_FILES = [
+        { name: 'aaa',            varname: 'aaa',              url: 'visor/geojson/aaa.json' },
+        { name: 'ala',            varname: 'ala',              url: 'visor/geojson/ala.json' },
+        { name: 'departamento',   varname: 'departamento',     url: 'visor/geojson/departamento.json' },
+        { name: 'provincia',      varname: 'provincia',        url: 'visor/geojson/provincia.json' },
+        { name: 'distrito',       varname: 'distrito',         url: 'visor/geojson/distrito.json' },
+        { name: 'carta',          varname: 'carta',            url: 'visor/geojson/carta.json' },
+        { name: 'lago_laguna',    varname: 'lago_laguna',      url: 'visor/geojson/lago_laguna.json' },
+        { name: 'cuenca_transf',  varname: 'cuenca_transfronteriza', url: 'visor/geojson/cuenca_transfronteriza.json' },
+        { name: 'unidad_hidro',   varname: 'unidad_hidrografica', url: 'visor/geojson/unidad_hidrografica.json' }
+    ];
 
-/**
- * Carga un archivo: GitHub primero (timeout 3s), local como fallback.
- */
-function cargarArchivo(file) {
-    var localUrl = file.url;
-    var githubUrl = GITHUB_BASE + file.url;
+    // Solo la app consulta GitHub, y solo en segundo plano.
+    var GITHUB_BASE = 'https://raw.githubusercontent.com/alexjuvenalh/visor-aaamdd/master/';
+    var VERSION_URL = 'visor/geojson/version.json';
+    var CACHE_DATOS = 'visor-datos';
+    var ESPERA_VERSION_MS = 10000;   // version.json de GitHub
+    var ESPERA_ARCHIVO_MS = 120000;  // cada capa que se baja de GitHub
 
-    function fetchJson(url, origen) {
-        return fetch(url).then(function(r) {
+    var PRINCIPALES = Object.create(null);
+    PRIMARY_FILES.forEach(function (f) { PRINCIPALES[f.name] = f; });
+
+    function coleccionVacia() {
+        return { type: 'FeatureCollection', features: [] };
+    }
+
+    function esColeccion(datos) {
+        return !!datos && datos.type === 'FeatureCollection' && Array.isArray(datos.features);
+    }
+
+    // App Android (Capacitor) o web, igual que en gps.js y descargas.js.
+    function esApp() {
+        var cap = window.Capacitor;
+        return !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+    }
+
+    // Pide una FeatureCollection; falla si la respuesta no es 2xx, no es JSON o no es una colección.
+    function pedirColeccion(url) {
+        return fetch(url).then(function (r) {
             if (!r.ok) throw new Error('HTTP ' + r.status);
-            return r.json().then(function(data) {
-                return { data: data, origen: origen };
-            });
+            return r.json();
+        }).then(function (datos) {
+            if (!esColeccion(datos)) throw new Error('no es una FeatureCollection');
+            return datos;
         });
     }
 
-    // GitHub primero con timeout de 3s, local como fallback
-    var githubWithTimeout = new Promise(function(resolve, reject) {
-        var timeout = setTimeout(function() {
-            reject(new Error('timeout'));
-        }, 3000);
-        
-        fetchJson(githubUrl, 'GitHub').then(function(result) {
-            clearTimeout(timeout);
-            resolve(result);
-        }).catch(function(err) {
-            clearTimeout(timeout);
-            reject(err);
-        });
-    });
-
-    return githubWithTimeout.catch(function() {
-        return fetchJson(localUrl, 'local');
-    })
-    .then(function(result) {
-        AppState.data[file.varname] = result.data;
-        window[file.varname] = result.data;
-        console.log('✅ ' + file.name + ' desde ' + result.origen + ' (' + (result.data.features ? result.data.features.length : 0) + ' features)');
-        return { name: file.name, ok: true };
-    })
-    .catch(function(err) {
-        console.error('❌ No se pudo cargar ' + file.name, err);
-        return { name: file.name, ok: false };
-    });
-}
-
-// === AVISO DE CAPAS PRINCIPALES QUE NO CARGARON ===
-var AVISO_CARGA_ID = 'aviso-carga-datos';
-var FIN_AVISO_FALLA = '. El mapa funciona con las demás capas. Revisa tu conexión y toca Reintentar.';
-
-function nombresDeCapas(archivos) {
-    return archivos.map(function(f) { return f.titulo; }).join(', ');
-}
-
-function quitarAvisoCarga() {
-    var aviso = document.getElementById(AVISO_CARGA_ID);
-    if (aviso && aviso.parentNode) aviso.parentNode.removeChild(aviso);
-}
-
-// Aviso fijo arriba del mapa con el texto dado, "Reintentar" (vuelve a pedir las
-// capas pendientes) y "Cerrar".
-function mostrarAvisoCarga(pendientes, texto) {
-    quitarAvisoCarga();
-
-    var aviso = document.createElement('div');
-    aviso.id = AVISO_CARGA_ID;
-    aviso.setAttribute('role', 'alert');
-    aviso.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:10000;' +
-        'width:max-content;max-width:90%;box-sizing:border-box;padding:10px 14px;border-radius:6px;' +
-        'background:#fff3cd;color:#664d03;border:1px solid #ffc107;box-shadow:0 2px 8px rgba(0,0,0,0.3);' +
-        'font-family:sans-serif;font-size:14px;text-align:center;';
-
-    var mensaje = document.createElement('div');
-    mensaje.style.cssText = 'margin-bottom:8px;';
-    mensaje.textContent = texto;
-
-    var reintentar = document.createElement('button');
-    reintentar.type = 'button';
-    reintentar.textContent = 'Reintentar';
-    reintentar.style.cssText = 'padding:6px 14px;border:none;border-radius:4px;background:#ffc107;color:#000;font-weight:bold;cursor:pointer;';
-    reintentar.addEventListener('click', function() { reintentarCarga(pendientes, reintentar); });
-
-    var cerrar = document.createElement('button');
-    cerrar.type = 'button';
-    cerrar.textContent = 'Cerrar';
-    cerrar.style.cssText = 'margin-left:8px;padding:6px 10px;border:1px solid #664d03;border-radius:4px;background:transparent;color:#664d03;cursor:pointer;';
-    cerrar.addEventListener('click', quitarAvisoCarga);
-
-    aviso.appendChild(mensaje);
-    aviso.appendChild(reintentar);
-    aviso.appendChild(cerrar);
-    document.body.appendChild(aviso);
-}
-
-// Vuelve a pedir solo las capas que fallaron (GitHub y luego local). Si cargan,
-// recarga el visor para que el mapa las arme completas. Si siguen fallando, el
-// aviso queda y no se recarga: en la web, recargar sin conexión dejaría al usuario
-// sin visor. Nunca vuelve a disparar 'datos-cargados'.
-function reintentarCarga(pendientes, boton) {
-    boton.disabled = true; // los toques mientras reintenta no se suman
-    boton.textContent = 'Reintentando...';
-    Promise.all(pendientes.map(cargarArchivo)).then(function(resultados) {
-        var siguen = pendientes.filter(function(f, i) { return !resultados[i].ok; });
-        if (siguen.length > 0) {
-            mostrarAvisoCarga(siguen, '⚠️ Todavía no se pudieron cargar: ' + nombresDeCapas(siguen) + FIN_AVISO_FALLA);
-            return;
-        }
-        console.log('✅ Capas recuperadas: ' + nombresDeCapas(pendientes) + '. Recargando el visor...');
-        if (confirmarRecarga()) {
-            window.location.reload();
-        } else {
-            mostrarAvisoCarga(pendientes, '✅ Ya se pueden cargar: ' + nombresDeCapas(pendientes) + '. Toca Reintentar para recargar el visor y verlas.');
-        }
-    });
-}
-
-// Recargar borra el recorrido GPS: si hay uno, se pregunta antes.
-function confirmarRecarga() {
-    var gps = AppState.gps;
-    var hayRecorrido = gps && gps.trackCoords && gps.trackCoords.length > 0;
-    return !hayRecorrido || confirm('Las capas ya cargaron. Para verlas se recargará el visor y se perderá el recorrido GPS actual. ¿Recargar ahora?');
-}
-
-function cargarDatos() {
-    var mapDiv = document.getElementById('map');
-    if (mapDiv) {
-        mapDiv.style.background = '#f5f5f5';
-        mapDiv.innerHTML = '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;color:#666;font-family:sans-serif;">' +
-            '<div style="font-size:40px;margin-bottom:10px;">🗺️</div>' +
-            '<div style="font-size:16px;">Cargando datos...</div></div>';
+    // Texto de una url con límite de tiempo: pasados `ms`, el AbortController corta el
+    // pedido, también si ya está bajando el contenido.
+    function pedirTextoConLimite(url, ms) {
+        var control = new AbortController();
+        var reloj = setTimeout(function () { control.abort(); }, ms);
+        return fetch(url, { signal: control.signal, cache: 'no-store' })
+            .then(function (r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.text();
+            })
+            .then(function (texto) {
+                clearTimeout(reloj);
+                return texto;
+            }, function (err) {
+                clearTimeout(reloj);
+                throw err;
+            });
     }
 
-    var t0 = performance.now();
+    function guardarGlobal(file, datos) {
+        AppState.data[file.varname] = datos;
+        window[file.varname] = datos;
+    }
 
-    // FASE 1: capas principales → mostrar mapa enseguida
-    Promise.all(PRIMARY_FILES.map(cargarArchivo))
-        .then(function(resultados) {
-            var fallidas = PRIMARY_FILES.filter(function(f, i) { return !resultados[i].ok; });
+    // === VERSIÓN DE LOS DATOS (app) ===
+    // version.json: { generado: fecha ISO, archivos: { 'faja_hito.json': { sha256, bytes, features }, ... } }
 
-            // Una capa principal que no cargó queda vacía: el mapa arranca igual con las
-            // demás (jsmapa/index.js espera a que existan faja_poligono y faja_hito).
-            fallidas.forEach(function(f) {
-                AppState.data[f.varname] = { type: 'FeatureCollection', features: [] };
-                window[f.varname] = AppState.data[f.varname];
+    function esVersion(v) {
+        return !!v && typeof v.generado === 'string' && !isNaN(Date.parse(v.generado)) &&
+            !!v.archivos && typeof v.archivos === 'object';
+    }
+
+    function masNueva(fecha, que) {
+        return Date.parse(fecha) > Date.parse(que);
+    }
+
+    // version.json que trae la APK, o null si falta o no es válido (entonces no se usa lo bajado).
+    var versionLocal = null;
+    function leerVersionLocal() {
+        if (!versionLocal) {
+            versionLocal = fetch(VERSION_URL).then(function (r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+            }).then(function (v) {
+                return esVersion(v) ? v : null;
+            }).catch(function () {
+                return null;
             });
+        }
+        return versionLocal;
+    }
 
-            AppState.data.rada_por_derecho = AppState.data.rada_por_derecho || { type: 'FeatureCollection', features: [] };
-            window.rada_por_derecho = AppState.data.rada_por_derecho;
+    function olvidar(cache, file) {
+        cache.delete(file.url).catch(function () {});
+    }
 
-            var t1 = performance.now();
-            var tiempo = ((t1 - t0) / 1000).toFixed(1);
-
-            console.log('📊 Capas principales (' + tiempo + 's):');
-            PRIMARY_FILES.forEach(function(f) {
-                var d = AppState.data[f.varname];
-                if (d && d.features) console.log('   ' + f.name + ': ' + d.features.length);
-            });
-
-            if (mapDiv) { mapDiv.style.background = ''; mapDiv.innerHTML = ''; }
-
-            // Disparar el mapa — YA, sin esperar capas base
-            window.dispatchEvent(new Event('datos-cargados'));
-
-            if (fallidas.length > 0) {
-                mostrarAvisoCarga(fallidas, '⚠️ No se pudieron cargar: ' + nombresDeCapas(fallidas) + FIN_AVISO_FALLA);
-            }
-
-            // FASE 2: capas base en segundo plano (no bloquean)
-            Promise.all(BASE_FILES.map(cargarArchivo))
-                .then(function(resBase) {
-                    var t2 = performance.now();
-                    console.log('📊 Capas base (' + ((t2 - t1) / 1000).toFixed(1) + 's):');
-                    BASE_FILES.forEach(function(f) {
-                        var d = AppState.data[f.varname];
-                        if (d && d.features) console.log('   ' + f.name + ': ' + d.features.length);
+    // Lo bajado de una capa, si es más nuevo que lo que trae la APK; si no, null.
+    // Lo viejo o dañado se borra y la capa sale de la APK.
+    function leerCopiaGuardada(file) {
+        if (!window.caches) return Promise.resolve(null);
+        return leerVersionLocal().then(function (local) {
+            if (!local) return null;
+            return window.caches.open(CACHE_DATOS).then(function (cache) {
+                return cache.match(file.url).then(function (guardada) {
+                    if (!guardada) return null;
+                    if (!masNueva(guardada.headers.get('X-Visor-Generado'), local.generado)) {
+                        olvidar(cache, file);
+                        return null;
+                    }
+                    return guardada.text().then(function (texto) {
+                        var datos = JSON.parse(texto);
+                        if (!esColeccion(datos) || datos.features.length !== Number(guardada.headers.get('X-Visor-Features'))) {
+                            throw new Error('no es la capa que se guardó');
+                        }
+                        return datos;
+                    }).catch(function (err) {
+                        console.warn('[Datos] Lo guardado de ' + file.name + ' está dañado; se usa el de la app', err);
+                        olvidar(cache, file);
+                        return null;
                     });
-                    console.log('   Río Principal + Ríos → carga bajo demanda');
-                    console.log('✅ Todas las capas listas (' + ((t2 - t0) / 1000).toFixed(1) + 's total)');
                 });
+            });
+        }).catch(function (err) {
+            console.warn('[Datos] No se pudo leer lo guardado de ' + file.name, err);
+            return null;
         });
-}
+    }
 
-cargarDatos();
+    // Datos de una capa principal: en la app, lo bajado si es más nuevo; si no, el archivo
+    // del sitio o de la APK (visor/geojson). Nunca espera a GitHub.
+    function leerCapa(file) {
+        var guardada = esApp() ? leerCopiaGuardada(file) : Promise.resolve(null);
+        return guardada.then(function (datos) {
+            if (datos) return { datos: datos, origen: 'la actualización guardada' };
+            return pedirColeccion(file.url).then(function (d) {
+                return { datos: d, origen: file.url };
+            });
+        });
+    }
+
+    // === CAPAS PRINCIPALES: Datos.cargar / Datos.cargado ===
+
+    var pedidos = Object.create(null);   // pedido en curso, o cumplido si la capa cargó
+    var promesas = Object.create(null);  // lo que devuelve Datos.cargar
+    var cargadas = Object.create(null);
+
+    // Pedido compartido (Datos.cargar y Reintentar): resuelve con los datos, o con null si
+    // la capa no cargó; nunca falla. Si no cargó, la próxima llamada vuelve a pedirla.
+    function pedirCapa(file) {
+        if (!pedidos[file.name]) {
+            pedidos[file.name] = leerCapa(file).then(function (r) {
+                guardarGlobal(file, r.datos);
+                cargadas[file.name] = true;
+                console.log('✅ ' + file.name + ' desde ' + r.origen + ' (' + r.datos.features.length + ' features)');
+                try {
+                    capaRecuperada(file);
+                } catch (err) {
+                    console.error('[Datos] No se pudo actualizar el aviso', err); // la capa ya cargó igual
+                }
+                return r.datos;
+            }, function (err) {
+                console.error('❌ No se pudo cargar ' + file.name, err);
+                delete pedidos[file.name];
+                return null;
+            });
+        }
+        return pedidos[file.name];
+    }
+
+    function cargar(nombre) {
+        var file = PRINCIPALES[nombre];
+        if (!file) {
+            console.error('[Datos] Capa desconocida: ' + nombre);
+            return Promise.resolve(coleccionVacia());
+        }
+        if (!promesas[nombre]) {
+            promesas[nombre] = pedirCapa(file).then(function (datos) {
+                if (datos) return datos;
+                delete promesas[nombre];
+                avisarFalla(file);
+                return coleccionVacia();
+            }).catch(function (err) {
+                // Salvaguarda: Datos.cargar nunca falla.
+                console.error('[Datos] Error inesperado con ' + nombre, err);
+                delete promesas[nombre];
+                return coleccionVacia();
+            });
+        }
+        return promesas[nombre];
+    }
+
+    function cargado(nombre) {
+        return cargadas[nombre] === true;
+    }
+
+    // === AVISO DE CAPAS PRINCIPALES QUE NO CARGARON ===
+    var AVISO_CARGA_ID = 'aviso-carga-datos';
+    var FIN_AVISO_FALLA = '. El mapa funciona con las demás capas. Revisa tu conexión y toca Reintentar.';
+
+    var fallidas = [];          // capas que no cargaron, en el orden del panel
+    var reintentosEnCurso = 0;  // mientras Reintentar trabaja, el aviso lo arma él
+
+    function nombresDeCapas(archivos) {
+        return archivos.map(function (f) { return f.titulo; }).join(', ');
+    }
+
+    function quitarAvisoCarga() {
+        var aviso = document.getElementById(AVISO_CARGA_ID);
+        if (aviso && aviso.parentNode) aviso.parentNode.removeChild(aviso);
+    }
+
+    // Aviso fijo arriba del mapa con el texto dado, "Reintentar" (vuelve a pedir las
+    // capas pendientes) y "Cerrar".
+    function mostrarAvisoCarga(pendientes, texto) {
+        quitarAvisoCarga();
+
+        var aviso = document.createElement('div');
+        aviso.id = AVISO_CARGA_ID;
+        aviso.setAttribute('role', 'alert');
+        aviso.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:10000;' +
+            'width:max-content;max-width:90%;box-sizing:border-box;padding:10px 14px;border-radius:6px;' +
+            'background:#fff3cd;color:#664d03;border:1px solid #ffc107;box-shadow:0 2px 8px rgba(0,0,0,0.3);' +
+            'font-family:sans-serif;font-size:14px;text-align:center;';
+
+        var mensaje = document.createElement('div');
+        mensaje.style.cssText = 'margin-bottom:8px;';
+        mensaje.textContent = texto;
+
+        var reintentar = document.createElement('button');
+        reintentar.type = 'button';
+        reintentar.textContent = 'Reintentar';
+        reintentar.style.cssText = 'padding:6px 14px;border:none;border-radius:4px;background:#ffc107;color:#000;font-weight:bold;cursor:pointer;';
+        reintentar.addEventListener('click', function() { reintentarCarga(pendientes, reintentar); });
+
+        var cerrar = document.createElement('button');
+        cerrar.type = 'button';
+        cerrar.textContent = 'Cerrar';
+        cerrar.style.cssText = 'margin-left:8px;padding:6px 10px;border:1px solid #664d03;border-radius:4px;background:transparent;color:#664d03;cursor:pointer;';
+        cerrar.addEventListener('click', quitarAvisoCarga);
+
+        aviso.appendChild(mensaje);
+        aviso.appendChild(reintentar);
+        aviso.appendChild(cerrar);
+        document.body.appendChild(aviso);
+    }
+
+    function avisoDeFalla(archivos) {
+        return '⚠️ No se pudieron cargar: ' + nombresDeCapas(archivos) + FIN_AVISO_FALLA;
+    }
+
+    // Una capa no cargó: se suma al aviso, que nombra todas las que faltan.
+    function avisarFalla(file) {
+        if (fallidas.indexOf(file) < 0) {
+            fallidas.push(file);
+            fallidas.sort(function (a, b) { return PRIMARY_FILES.indexOf(a) - PRIMARY_FILES.indexOf(b); });
+        }
+        mostrarAvisoCarga(fallidas.slice(), avisoDeFalla(fallidas));
+    }
+
+    // Una capa que había fallado cargó (por ejemplo, al volver a activarla): sale del aviso,
+    // que se quita si ya no falta ninguna.
+    function capaRecuperada(file) {
+        var i = fallidas.indexOf(file);
+        if (i < 0) return;
+        fallidas.splice(i, 1);
+        if (reintentosEnCurso > 0 || !document.getElementById(AVISO_CARGA_ID)) return;
+        if (fallidas.length > 0) mostrarAvisoCarga(fallidas.slice(), avisoDeFalla(fallidas));
+        else quitarAvisoCarga();
+    }
+
+    // Vuelve a pedir solo las capas que fallaron. Si cargan, recarga el visor para que el
+    // mapa las arme completas. Si siguen fallando, el aviso queda y no se recarga: en la
+    // web, recargar sin conexión dejaría al usuario sin visor. Si algo se corta con un
+    // error, vuelve a dibujar el aviso para poder reintentar. Nunca vuelve a disparar
+    // 'datos-cargados'.
+    function reintentarCarga(pendientes, boton) {
+        boton.disabled = true; // los toques mientras reintenta no se suman
+        boton.textContent = 'Reintentando...';
+        reintentosEnCurso++;
+        Promise.all(pendientes.map(pedirCapa)).then(function(resultados) {
+            reintentosEnCurso--;
+            return resultados;
+        }, function(err) {
+            reintentosEnCurso--;
+            throw err;
+        }).then(function(resultados) {
+            var siguen = pendientes.filter(function(f, i) { return !resultados[i]; });
+            if (siguen.length > 0) {
+                mostrarAvisoCarga(siguen, '⚠️ Todavía no se pudieron cargar: ' + nombresDeCapas(siguen) + FIN_AVISO_FALLA);
+                return;
+            }
+            console.log('✅ Capas recuperadas: ' + nombresDeCapas(pendientes) + '. Recargando el visor...');
+            if (confirmarRecarga()) {
+                window.location.reload();
+            } else {
+                mostrarAvisoCarga(pendientes, '✅ Ya se pueden cargar: ' + nombresDeCapas(pendientes) + '. Toca Reintentar para recargar el visor y verlas.');
+            }
+        }).catch(function(err) {
+            console.error('❌ Reintentar no pudo terminar', err);
+            mostrarAvisoCarga(pendientes, avisoDeFalla(pendientes));
+        });
+    }
+
+    // Recargar borra el recorrido GPS: si hay uno, se pregunta antes.
+    function confirmarRecarga() {
+        var gps = AppState.gps;
+        var hayRecorrido = gps && gps.trackCoords && gps.trackCoords.length > 0;
+        return !hayRecorrido || confirm('Las capas ya cargaron. Para verlas se recargará el visor y se perderá el recorrido GPS actual. ¿Recargar ahora?');
+    }
+
+    // === CAPAS BASE (segundo plano) ===
+    function cargarCapasBase() {
+        return Promise.all(BASE_FILES.map(function (file) {
+            return pedirColeccion(file.url).then(function (datos) {
+                guardarGlobal(file, datos);
+                console.log('✅ ' + file.name + ' (' + datos.features.length + ' features)');
+            }).catch(function (err) {
+                console.error('❌ No se pudo cargar ' + file.name, err);
+            });
+        })).then(function () {
+            console.log('📊 Capas base listas. Río Principal + Ríos → carga bajo demanda');
+        });
+    }
+
+    // === DATOS NUEVOS DESDE GITHUB (app, segundo plano) ===
+
+    // Compara version.json de GitHub con el de la APK y baja, de a uno, los archivos que
+    // cambiaron. Lo bajado se usa desde el próximo arranque. Si algo falla, solo queda en
+    // la consola: sin aviso.
+    function buscarActualizacion() {
+        if (!window.caches) return Promise.resolve();
+        return leerVersionLocal().then(function (local) {
+            if (!local) return; // sin version.json en la APK no hay con qué comparar
+            return pedirTextoConLimite(GITHUB_BASE + VERSION_URL, ESPERA_VERSION_MS).then(function (texto) {
+                var remota = JSON.parse(texto);
+                if (!esVersion(remota)) throw new Error('version.json de GitHub no es válido');
+                if (!masNueva(remota.generado, local.generado)) return;
+                return window.caches.open(CACHE_DATOS).then(function (cache) {
+                    return PRIMARY_FILES.reduce(function (anterior, file) {
+                        return anterior.then(function () { return actualizarArchivo(cache, file, local, remota); });
+                    }, Promise.resolve());
+                });
+            });
+        }).catch(function (err) {
+            console.warn('[Datos] No se pudo buscar datos nuevos en GitHub', err);
+        });
+    }
+
+    // Baja una capa si GitHub tiene otra distinta de la de la APK y todavía no está guardada.
+    // Se guarda solo si se puede leer y tiene los elementos que dice version.json.
+    function actualizarArchivo(cache, file, local, remota) {
+        var archivo = file.url.split('/').pop();
+        var nueva = remota.archivos[archivo];
+        var propia = local.archivos[archivo];
+        if (!nueva || typeof nueva.sha256 !== 'string') return Promise.resolve();
+        if (propia && propia.sha256 === nueva.sha256) {
+            olvidar(cache, file); // la APK ya trae estos datos
+            return Promise.resolve();
+        }
+        return cache.match(file.url).then(function (guardada) {
+            if (guardada && guardada.headers.get('X-Visor-Sha256') === nueva.sha256 &&
+                masNueva(guardada.headers.get('X-Visor-Generado'), local.generado)) {
+                return; // ya bajada
+            }
+            return pedirTextoConLimite(GITHUB_BASE + file.url, ESPERA_ARCHIVO_MS).then(function (texto) {
+                var datos = JSON.parse(texto);
+                if (!esColeccion(datos) || datos.features.length !== nueva.features) {
+                    throw new Error('no coincide con version.json');
+                }
+                return cache.put(file.url, new Response(texto, {
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Visor-Generado': remota.generado,
+                        'X-Visor-Sha256': nueva.sha256,
+                        'X-Visor-Features': String(datos.features.length)
+                    }
+                }));
+            }).then(function () {
+                console.log('⬇️ ' + file.name + ': datos nuevos guardados para el próximo arranque');
+            });
+        }).catch(function (err) {
+            console.warn('[Datos] No se pudo bajar ' + file.name + ' de GitHub', err);
+        });
+    }
+
+    // === ARRANQUE ===
+
+    // rada_por_derecho no tiene archivo: queda vacía, como antes.
+    AppState.data.rada_por_derecho = AppState.data.rada_por_derecho || coleccionVacia();
+    window.rada_por_derecho = AppState.data.rada_por_derecho;
+
+    window.Datos = { cargar: cargar, cargado: cargado };
+
+    var arrancado = false;
+    function arrancar() {
+        if (arrancado) return;
+        arrancado = true;
+        window.dispatchEvent(new Event('datos-cargados'));
+        cargarCapasBase();
+        if (esApp()) buscarActualizacion();
+    }
+
+    // Después de 'load' (y de todos sus oyentes): 'datos-cargados' una sola vez, las capas
+    // base y, en la app, la búsqueda de datos nuevos.
+    if (document.readyState === 'complete') {
+        setTimeout(arrancar, 0);
+    } else {
+        window.addEventListener('load', function () { setTimeout(arrancar, 0); });
+    }
+}(window));

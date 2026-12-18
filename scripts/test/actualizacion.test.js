@@ -5,11 +5,17 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const {
+    CAPAS,
     DESTINOS,
+    ARCHIVO_VERSION,
+    redondearCoordenadas,
+    crearVersion,
+    textoVersion,
     compararCapa,
     resumirRangos,
     leerPuntosShp,
@@ -454,6 +460,112 @@ test('copiarCapas dice qué reemplazó y cómo recuperarlo si falla un renombrad
         'www/visor/geojson/a.json': 'www/visor/geojson nuevo a.json',
         'www/visor/geojson/b.json': 'viejo b.json',
     });
+});
+
+test('redondearCoordenadas deja 6 decimales en toda geometría, sin simplificar y con los anillos cerrados', () => {
+    // Primero y último punto iguales (anillo cerrado); el 2.º y el 3.º quedan iguales al redondear.
+    const anillo = [
+        [-69.1234564999, -12.0000004],
+        [-69.1, -12.0000004],
+        [-69.1000004, -12],
+        [-69.1, -12.0000006],
+        [-69.1234564999, -12.0000004],
+    ];
+    const coleccion = {
+        type: 'FeatureCollection',
+        features: [
+            {
+                type: 'Feature',
+                properties: { id: 1, nombre: 'Río', este: '482680.235540', area: 0.123456789 },
+                geometry: { type: 'Polygon', coordinates: [anillo] },
+            },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [-69.72441420149, -13.98064847851] }, properties: { id: 2 } },
+            { type: 'Feature', properties: { id: 3 }, geometry: { type: 'MultiPolygon', coordinates: [[anillo]] } },
+            { type: 'Feature', properties: { id: 4 }, geometry: { type: 'LineString', coordinates: [[1.00000049, 2.00000051, 150.1234567]] } },
+            {
+                type: 'Feature',
+                properties: { id: 5 },
+                geometry: { type: 'GeometryCollection', geometries: [{ type: 'Point', coordinates: [1.1234567, 2] }] },
+            },
+            { type: 'Feature', properties: { id: 6 }, geometry: null },
+        ],
+    };
+    const original = JSON.stringify(coleccion);
+    const redondeada = redondearCoordenadas(coleccion);
+
+    assert.equal(JSON.stringify(coleccion), original, 'no modifica la colección recibida');
+    const anilloRedondeado = '[[-69.123456,-12],[-69.1,-12],[-69.1,-12],[-69.1,-12.000001],[-69.123456,-12]]';
+    assert.equal(
+        JSON.stringify(redondeada),
+        '{"type":"FeatureCollection","features":[' +
+            '{"type":"Feature","properties":{"id":1,"nombre":"Río","este":"482680.235540","area":0.123456789},' +
+            `"geometry":{"type":"Polygon","coordinates":[${anilloRedondeado}]}},` +
+            '{"type":"Feature","geometry":{"type":"Point","coordinates":[-69.724414,-13.980648]},"properties":{"id":2}},' +
+            `{"type":"Feature","properties":{"id":3},"geometry":{"type":"MultiPolygon","coordinates":[[${anilloRedondeado}]]}},` +
+            '{"type":"Feature","properties":{"id":4},"geometry":{"type":"LineString","coordinates":[[1,2.000001,150.123457]]}},' +
+            '{"type":"Feature","properties":{"id":5},' +
+            '"geometry":{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[1.123457,2]}]}},' +
+            '{"type":"Feature","properties":{"id":6},"geometry":null}]}',
+    );
+    const [primero, ...resto] = redondeada.features[0].geometry.coordinates[0];
+    assert.deepEqual(resto.pop(), primero, 'el anillo sigue cerrado');
+});
+
+test('redondearCoordenadas no cambia lo que ya tiene 6 decimales o menos', () => {
+    const coleccion = {
+        type: 'FeatureCollection',
+        features: [punto(1, -69.123456, -12.000001), punto(2, 0, 1.5), punto(3, -69.9999995, 12.4999995)],
+    };
+    const una = redondearCoordenadas(coleccion);
+    assert.deepEqual(una.features.slice(0, 2), coleccion.features.slice(0, 2));
+    assert.deepEqual(redondearCoordenadas(una), una, 'redondear dos veces da lo mismo');
+});
+
+test('crearVersion describe cada archivo con sha256, bytes y cantidad de elementos', () => {
+    const a = Buffer.from('{"type":"FeatureCollection","features":[]}');
+    const b = Buffer.from('{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"n":"ñ"},"geometry":null}]}');
+    const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+    const version = crearVersion(
+        [
+            { archivo: 'b.json', bytes: b, features: 1 },
+            { archivo: 'a.json', bytes: a, features: 0 },
+        ],
+        '2026-12-14T15:00:00.000Z',
+    );
+    assert.deepEqual(version, {
+        generado: '2026-12-14T15:00:00.000Z',
+        archivos: {
+            'b.json': { sha256: sha256(b), bytes: b.length, features: 1 },
+            'a.json': { sha256: sha256(a), bytes: a.length, features: 0 },
+        },
+    });
+    assert.deepEqual(Object.keys(version.archivos), ['b.json', 'a.json'], 'en el orden recibido');
+    assert.equal(version.archivos['b.json'].bytes, 100, 'bytes en UTF-8 (la ñ ocupa 2), no caracteres');
+    assert.equal(textoVersion(version), JSON.stringify(version, null, 2) + '\n');
+    assert.equal(ARCHIVO_VERSION, 'version.json');
+    const ahora = Date.now();
+    const sinFecha = crearVersion([]);
+    assert.match(sinFecha.generado, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    assert.ok(Math.abs(Date.parse(sinFecha.generado) - ahora) < 60000, 'por defecto, la fecha de ahora');
+});
+
+test('las capas publicadas tienen las coordenadas redondeadas a 6 decimales y version.json las describe', () => {
+    const dir = path.join(__dirname, '..', '..', 'visor', 'geojson');
+    const version = JSON.parse(fs.readFileSync(path.join(dir, ARCHIVO_VERSION), 'utf8'));
+    assert.match(version.generado, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    assert.deepEqual(Object.keys(version.archivos), CAPAS.map((c) => c.archivo));
+    for (const capa of CAPAS) {
+        const bytes = fs.readFileSync(path.join(dir, capa.archivo));
+        const texto = bytes.toString('utf8');
+        const datos = JSON.parse(texto);
+        assert.deepEqual(
+            version.archivos[capa.archivo],
+            { sha256: crypto.createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, features: datos.features.length },
+            capa.archivo,
+        );
+        // Redondear de nuevo no cambia ni un byte: ya está redondeado y con el formato de siempre.
+        assert.ok(JSON.stringify(redondearCoordenadas(datos)) === texto, `${capa.archivo} está redondeado`);
+    }
 });
 
 test('copiarCapas avisa que no reemplazó nada si falla el primer renombrado', (t) => {

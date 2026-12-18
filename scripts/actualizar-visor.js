@@ -2,8 +2,9 @@
 'use strict';
 
 // Actualización mensual del visor: exporta las capas desde la base de producción
-// a una carpeta temporal, las compara por ID con las publicadas y, solo con
-// --aplicar, las copia a web y www. Nunca toca git ni escribe en la base.
+// a una carpeta temporal, redondea sus coordenadas a 6 decimales, las compara por
+// ID con las publicadas y, solo con --aplicar, las copia a web y www junto con
+// version.json. Nunca toca git ni escribe en la base.
 
 const fs = require('node:fs');
 const os = require('node:os');
@@ -12,6 +13,10 @@ const { spawnSync } = require('node:child_process');
 const {
     CAPAS,
     DESTINOS,
+    ARCHIVO_VERSION,
+    redondearCoordenadas,
+    crearVersion,
+    textoVersion,
     compararCapa,
     resumirRangos,
     leerPuntosShp,
@@ -46,6 +51,10 @@ Para no repetir la ruta, guardala una vez en la variable (en Windows):
 
 --aplicar prepara cada copia junto a su destino y recién después reemplaza los
 archivos publicados. Si falla, dice cuáles quedaron reemplazados y cómo recuperarlos.
+
+Las coordenadas se redondean a 6 decimales (unos 10 cm), sin simplificar: la
+comparación ya usa las redondeadas y --aplicar copia las capas así, junto con
+visor/geojson/version.json, que la app usa para bajar los datos nuevos.
 
 Códigos de salida: 0 bien, 1 error, 2 copia frenada por bajas.
 `;
@@ -203,6 +212,9 @@ function actualizar({ host, raizVisor, dirSisgeoalfa, generador, rutaShp, tempor
     const lineasCapas = [];
     const avisos = [];
     const aCopiar = [];
+    // Por archivo, los bytes y elementos de la capa exportada (ya redondeada) y de la publicada.
+    const exportadas = {};
+    const publicadas = {};
     let radaNueva = null;
     for (const capa of CAPAS) {
         const [web, www] = DESTINOS.map((sub) => path.join(temporal, sub, capa.archivo));
@@ -236,13 +248,20 @@ function actualizar({ host, raizVisor, dirSisgeoalfa, generador, rutaShp, tempor
         // Si la copia www falta o no se puede leer, cuenta como distinta y --aplicar la repone.
         const publicadasIguales = mismoContenido(bytesPubWeb, pubWww);
 
-        const c = compararCapa(publicada, nueva, capa.id);
+        // Se compara y se publica con las coordenadas redondeadas a 6 decimales (unos 10 cm):
+        // lo que cambia después del sexto decimal no cuenta como cambio.
+        const redondeada = redondearCoordenadas(nueva);
+        exportadas[capa.archivo] = { bytes: Buffer.from(JSON.stringify(redondeada)), features: redondeada.features.length };
+        publicadas[capa.archivo] = { bytes: bytesPubWeb, features: publicada.features.length };
+
+        const c = compararCapa(publicada, redondeada, capa.id);
         comparaciones[capa.nombre] = c;
         lineasCapas.push(lineaCapa(capa.nombre, publicada.features.length, nueva.features.length, c));
         if (!publicadasIguales) {
             avisos.push(`Aviso: en el visor, web y www de ${capa.nombre} no coinciden; --aplicar las deja iguales.`);
         }
         if (!c.sinCambios || !publicadasIguales) aCopiar.push(capa);
+        // El control del SHP compara con las coordenadas exactas de producción.
         if (capa.nombre === 'rada_fuente') radaNueva = nueva;
     }
 
@@ -266,8 +285,22 @@ function actualizar({ host, raizVisor, dirSisgeoalfa, generador, rutaShp, tempor
         );
     }
     const archivos = aCopiar.map((c) => c.archivo);
+    // Se copian las capas redondeadas y version.json, que describe las cuatro capas como
+    // quedan publicadas. version.json va último: se reemplaza después de las capas.
+    const version = textoVersion(
+        crearVersion(
+            CAPAS.map((capa) => ({
+                archivo: capa.archivo,
+                ...(archivos.includes(capa.archivo) ? exportadas : publicadas)[capa.archivo],
+            })),
+        ),
+    );
+    for (const sub of DESTINOS) {
+        for (const archivo of archivos) fs.writeFileSync(path.join(temporal, sub, archivo), exportadas[archivo].bytes);
+        fs.writeFileSync(path.join(temporal, sub, ARCHIVO_VERSION), version);
+    }
     try {
-        copiarCapas(temporal, raizVisor, archivos);
+        copiarCapas(temporal, raizVisor, [...archivos, ARCHIVO_VERSION]);
     } catch (e) {
         if (e instanceof ErrorDeCopia) return fallar(e.message, 1);
         throw e;

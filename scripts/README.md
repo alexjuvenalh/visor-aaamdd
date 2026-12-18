@@ -5,9 +5,9 @@
 ## Qué hace
 
 1. **Exporta** `faja_poligono`, `faja_hito`, `uso_temporal` y `rada_fuente` desde la base de producción a una carpeta temporal. Usa el generador de Sisgeoalfa (`../Sisgeoalfa/scripts/generar-geojson.js`), que solo lee la base y toma las credenciales de la configuración de Sisgeoalfa; este comando solo le cambia el host.
-2. **Compara** cada capa por ID con la que publica el visor: altas, bajas, cambios de campos y de geometría.
+2. **Compara** cada capa por ID con la que publica el visor: altas, bajas, cambios de campos y de geometría. Antes redondea las coordenadas exportadas a 6 decimales (ver [Coordenadas redondeadas y `version.json`](#coordenadas-redondeadas-y-versionjson)).
 3. **Revisa el SHP de RADA** y avisa si tiene puntos que producción todavía no tiene. Es solo un aviso: si no indicás el SHP o no se puede leer, lo omite y sigue.
-4. **Copia**, solo con `--aplicar`, las capas que cambiaron a la web (`visor/geojson`) y a la app (`www/visor/geojson`). Primero muestra el reporte completo y prepara todas las copias; recién después reemplaza los archivos publicados.
+4. **Copia**, solo con `--aplicar`, las capas que cambiaron a la web (`visor/geojson`) y a la app (`www/visor/geojson`), con las coordenadas redondeadas, y actualiza `version.json` en las dos carpetas. Primero muestra el reporte completo y prepara todas las copias; recién después reemplaza los archivos publicados.
 
 Nunca toca git ni escribe en la base: el commit y el push los decidís vos.
 
@@ -57,12 +57,42 @@ Cómo leer la línea de cada capa:
 | Opción | Qué hace |
 |---|---|
 | `--host <IP>` | Servidor PostgreSQL de producción (o la variable `VISOR_DB_HOST`). |
-| `--aplicar` | Después del reporte, copia a web y www las capas que cambiaron. |
+| `--aplicar` | Después del reporte, copia a web y www las capas que cambiaron (con las coordenadas redondeadas) y `version.json`. |
 | `--aceptar-bajas` | Con `--aplicar`, permite copiar aunque se eliminen registros. |
 | `--shp <ruta>` | SHP de RADA a revisar (o la variable `VISOR_SHP`). Sin ruta, el control se omite con un aviso. |
 | `--sisgeoalfa <dir>` | Carpeta de Sisgeoalfa. Por defecto, `../Sisgeoalfa`. |
 | `--visor <dir>` | Raíz del visor donde copiar. Por defecto, este repositorio. |
 | `-h`, `--help` | Muestra la ayuda. |
+
+## Coordenadas redondeadas y `version.json`
+
+Cada coordenada se redondea a 6 decimales: 0,000001 grados, unos 10 cm. Es lo único que cambia:
+
+- no se simplifica la geometría: no se quita ningún punto, aunque dos seguidos queden iguales;
+- los anillos de los polígonos siguen cerrados (el primer y el último punto quedan iguales);
+- las properties, el orden de las claves y el formato del JSON no cambian.
+
+El reporte ya compara con las coordenadas redondeadas, así que una diferencia después del sexto decimal no aparece como cambio de geometría. El control del SHP de RADA sigue usando las coordenadas exactas de producción.
+
+Con `--aplicar`, además de las capas, se escribe `version.json` en `visor/geojson` y en `www/visor/geojson`. Describe las cuatro capas tal como quedan publicadas, también las que no cambiaron:
+
+```json
+{
+  "generado": "2026-12-17T22:57:48.755Z",
+  "archivos": {
+    "faja_poligono.json": {
+      "sha256": "22cc562c…",
+      "bytes": 9292917,
+      "features": 432
+    },
+    "faja_hito.json": { "...": "..." }
+  }
+}
+```
+
+`generado` es la fecha y hora (UTC) del `--aplicar`; por archivo van el SHA-256, el tamaño en bytes y la cantidad de elementos. `version.json` se reemplaza al final, después de las capas.
+
+La app Android lo usa para tener los datos al día sin una APK nueva: abre con los datos que trae la APK y, en segundo plano, compara su `version.json` con el publicado en GitHub. Si el de GitHub es más nuevo, baja de a una las capas que cambiaron, revisa que se puedan leer y que tengan la cantidad de elementos de `version.json`, y las guarda. Desde ahí las usa en lugar de las de la APK (una capa que ya estaba abierta cambia en el arranque siguiente), siempre que sean más nuevas que las de la APK. Por eso, después de `--aplicar`, el commit y el push publican los datos nuevos para la web y para la app.
 
 ## Bajas
 
@@ -100,7 +130,7 @@ El motivo es `JSON mal formado: ...` o `se esperaba una FeatureCollection`. Una 
 `--aplicar` primero copia cada archivo a `<archivo>.actualizando`, junto al publicado, y verifica que quedó idéntico al export. Solo cuando todas las copias están listas reemplaza los archivos publicados, uno por uno.
 
 - Si falla al preparar las copias, borra las provisionales y no reemplaza nada: `No pude preparar la copia de <archivo> (<motivo>); no se reemplazó ningún archivo del visor.`
-- Si falla al reemplazar, por ejemplo por un archivo bloqueado, se detiene, borra las provisionales que quedan y lista los archivos que ya reemplazó. Para dejar el visor parejo, repetí el comando o restaurá esos archivos con `git checkout -- <archivos>`, como indica el mensaje.
+- Si falla al reemplazar, por ejemplo por un archivo bloqueado, se detiene, borra las provisionales que quedan y lista los archivos que ya reemplazó. Para dejar el visor parejo, repetí el comando o restaurá esos archivos con `git checkout -- <archivos>`, como indica el mensaje. Como `version.json` va al final, solo se reemplaza si antes se reemplazaron todas las capas.
 
 En los dos casos el reporte ya quedó impreso y el comando termina con código 1.
 

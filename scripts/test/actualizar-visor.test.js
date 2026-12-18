@@ -5,6 +5,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -139,6 +140,15 @@ function fotografiar(visor) {
         }
     }
     return foto;
+}
+
+const VERSIONES = SUBS.map((sub) => `${sub}/version.json`);
+
+// La foto del visor sin version.json, para comparar solo las capas.
+function sinVersion(foto) {
+    const capas = { ...foto };
+    for (const ruta of VERSIONES) delete capas[ruta];
+    return capas;
 }
 
 function leerLlamada(esc) {
@@ -461,7 +471,7 @@ test('si el SHP no tiene .dbf avisa, omite el control y la copia sigue', (t) => 
             '\n' +
             COPIADAS_CON_ALTAS,
     );
-    assert.deepEqual(fotografiar(esc.visor), {
+    assert.deepEqual(sinVersion(fotografiar(esc.visor)), {
         ...antes,
         'visor/geojson/faja_hito.json': JSON.stringify(nuevas['faja_hito.json']),
         'www/visor/geojson/faja_hito.json': JSON.stringify(nuevas['faja_hito.json']),
@@ -606,10 +616,142 @@ test('si en el visor no coinciden web y www avisa, y --aplicar copia esa capa au
             'Copiado a web y www: uso_temporal.json.\n' +
             'Git queda en tus manos: revisá con git status y decidí el commit.\n',
     );
-    assert.deepEqual(fotografiar(esc.visor), {
+    assert.deepEqual(sinVersion(fotografiar(esc.visor)), {
         ...antes,
         'www/visor/geojson/uso_temporal.json': JSON.stringify(nuevas['uso_temporal.json']),
     });
+});
+
+const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+
+function poligono(id, anillo) {
+    return {
+        type: 'Feature',
+        properties: { id_poligono_faja_marginal: id },
+        geometry: { type: 'Polygon', coordinates: [anillo] },
+    };
+}
+
+test('con --aplicar copia las capas con las coordenadas redondeadas a 6 decimales y escribe version.json en web y www', (t) => {
+    const nuevas = nuevasSinBajas();
+    nuevas['faja_poligono.json'].features[1] = poligono(2, [
+        [-69.1234564999, -12.0000004],
+        [-69.1, -12.0000006],
+        [-69.1000004, -12],
+        [-69.1234564999, -12.0000004],
+    ]);
+    nuevas['faja_hito.json'].features[2] = elemento('id_punto_hito', 12, -69.72441420149, -13.98064847851);
+    const esperadas = nuevasSinBajas();
+    esperadas['faja_poligono.json'].features[1] = poligono(2, [
+        [-69.123456, -12],
+        [-69.1, -12.000001],
+        [-69.1, -12],
+        [-69.123456, -12],
+    ]);
+    esperadas['faja_hito.json'].features[2] = elemento('id_punto_hito', 12, -69.724414, -13.980648);
+    const esc = prepararEscenario({ nuevas, shp: [...SHP_AB, { archivo: 'C.pdf', x: -69.3, y: -12.3 }] });
+    t.after(() => limpiar(esc));
+    const antes = fotografiar(esc.visor);
+    const desde = Date.now();
+    const r = correr(esc, ['--host', HOST, '--aplicar']);
+    const hasta = Date.now();
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, '');
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            'faja_poligono: 2 -> 2 | altas 0 | bajas 0 | cambios 1 (geometría 1)\n' +
+            'faja_hito: 2 -> 3 | altas 1 (12) | bajas 0 | cambios 1 (archivo 1)\n' +
+            'uso_temporal: sin cambios (1)\n' +
+            'rada_fuente: 2 -> 3 | altas 1 (32) | bajas 0 | cambios 0\n' +
+            '\n' +
+            'SHP de RADA (3 puntos): todos están en producción.\n' +
+            '\n' +
+            'Copiado a web y www: faja_poligono.json, faja_hito.json, rada_fuente.json.\n' +
+            'Git queda en tus manos: revisá con git status y decidí el commit.\n',
+    );
+    const despues = fotografiar(esc.visor);
+    const copiadas = {};
+    for (const sub of SUBS) {
+        for (const archivo of ['faja_poligono.json', 'faja_hito.json', 'rada_fuente.json']) {
+            copiadas[`${sub}/${archivo}`] = JSON.stringify(esperadas[archivo]);
+        }
+    }
+    assert.deepEqual(sinVersion(despues), { ...antes, ...copiadas });
+
+    // version.json: el mismo en web y www; describe las cuatro capas tal como quedaron publicadas.
+    const texto = despues['visor/geojson/version.json'];
+    assert.equal(despues['www/visor/geojson/version.json'], texto);
+    const version = JSON.parse(texto);
+    assert.equal(texto, JSON.stringify(version, null, 2) + '\n');
+    assert.deepEqual(Object.keys(version), ['generado', 'archivos']);
+    assert.match(version.generado, ISO);
+    assert.ok(desde <= Date.parse(version.generado) && Date.parse(version.generado) <= hasta, version.generado);
+    const archivos = {};
+    for (const archivo of ['faja_poligono.json', 'faja_hito.json', 'uso_temporal.json', 'rada_fuente.json']) {
+        const bytes = fs.readFileSync(path.join(esc.visor, 'visor/geojson', archivo));
+        archivos[archivo] = {
+            sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+            bytes: bytes.length,
+            features: JSON.parse(bytes.toString('utf8')).features.length,
+        };
+    }
+    assert.deepEqual(version.archivos, archivos);
+    assert.deepEqual(Object.keys(version.archivos), Object.keys(archivos), 'en el orden de las capas');
+});
+
+test('el reporte compara con las coordenadas redondeadas: lo que cambia después del sexto decimal no cuenta', (t) => {
+    const nuevas = capasBase();
+    // 0,0000004 grados son unos 4 cm: redondeado, el hito queda donde ya está publicado.
+    nuevas['faja_hito.json'].features[1].geometry.coordinates = [1.0000004, 0.9999996];
+    const esc = prepararEscenario({ nuevas, shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    const antes = fotografiar(esc.visor);
+    const r = correr(esc, ['--host', HOST, '--aplicar']);
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, '');
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            SIN_CAMBIOS +
+            '\n' +
+            'SHP de RADA (2 puntos): todos están en producción.\n' +
+            '\n' +
+            'El visor ya está al día.\n',
+    );
+    assert.deepEqual(fotografiar(esc.visor), antes, 'no copia nada ni escribe version.json');
+});
+
+test('con coordenadas de hasta 6 decimales, el reporte, la salida de --aplicar y lo copiado quedan como antes', (t) => {
+    const nuevas = nuevasSinBajas();
+    const esc = prepararEscenario({ nuevas, shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    const shp = 'SHP de RADA (2 puntos): todos están en producción.\n';
+    const reporte = correr(esc, ['--host', HOST]);
+    assert.equal(reporte.status, 0);
+    assert.equal(reporte.stderr, '');
+    assert.equal(
+        reporte.stdout,
+        ENCABEZADO +
+            CON_ALTAS +
+            '\n' +
+            shp +
+            '\n' +
+            'Hay cambios en: faja_hito, rada_fuente. Para copiarlos a web y www, repetí con --aplicar.\n',
+    );
+    const aplicar = correr(esc, ['--host', HOST, '--aplicar']);
+    assert.equal(aplicar.status, 0);
+    assert.equal(aplicar.stderr, '');
+    assert.equal(aplicar.stdout, ENCABEZADO + CON_ALTAS + '\n' + shp + '\n' + COPIADAS_CON_ALTAS);
+    for (const sub of SUBS) {
+        for (const archivo of ['faja_hito.json', 'rada_fuente.json']) {
+            assert.equal(
+                fs.readFileSync(path.join(esc.visor, sub, archivo), 'utf8'),
+                JSON.stringify(nuevas[archivo]),
+                `${sub}/${archivo}: los mismos bytes que exportó producción`,
+            );
+        }
+    }
 });
 
 test('la línea de una capa muestra los duplicados', (t) => {

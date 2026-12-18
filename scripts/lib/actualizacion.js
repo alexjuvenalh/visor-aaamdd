@@ -1,9 +1,11 @@
 'use strict';
 
 // Lógica de la actualización mensual del visor: comparar capas por ID,
-// leer el SHP de RADA y copiar las capas aprobadas a web y www.
+// leer el SHP de RADA, redondear coordenadas, describir los archivos en
+// version.json y copiar las capas aprobadas a web y www.
 // No toca la base de datos ni git.
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -20,6 +22,64 @@ const DESTINOS = ['visor/geojson', 'www/visor/geojson'];
 
 // Sufijo de la copia provisional que se prepara junto a cada archivo publicado.
 const SUFIJO_PROVISIONAL = '.actualizando';
+
+// Archivo que describe las capas publicadas (fecha, sha256, bytes y elementos). La app
+// compara el de GitHub con el que trae la APK para bajar en segundo plano lo que cambió.
+const ARCHIVO_VERSION = 'version.json';
+
+// 6 decimales de grado son unos 10 cm: se redondea solo la geometría, sin simplificar.
+const FACTOR_DECIMALES = 1e6;
+
+function redondear(valor) {
+    return Math.round(valor * FACTOR_DECIMALES) / FACTOR_DECIMALES;
+}
+
+// Redondea cada número de un arreglo de coordenadas, a cualquier profundidad. No quita
+// puntos aunque dos seguidos queden iguales, y como el primer y el último punto de un
+// anillo son el mismo número, el anillo sigue cerrado.
+function redondearPosiciones(coordenadas) {
+    if (typeof coordenadas === 'number') return redondear(coordenadas);
+    if (Array.isArray(coordenadas)) return coordenadas.map(redondearPosiciones);
+    return coordenadas;
+}
+
+// Copia de la geometría con las coordenadas redondeadas; las claves quedan en el mismo orden.
+function redondearGeometria(geometria) {
+    if (!geometria || typeof geometria !== 'object') return geometria;
+    const copia = { ...geometria };
+    if ('coordinates' in copia) copia.coordinates = redondearPosiciones(copia.coordinates);
+    if (Array.isArray(copia.geometries)) copia.geometries = copia.geometries.map(redondearGeometria);
+    return copia;
+}
+
+// Copia de la FeatureCollection con todas las coordenadas redondeadas a 6 decimales.
+// Las properties y el orden de las claves no cambian; la colección recibida tampoco.
+function redondearCoordenadas(coleccion) {
+    return {
+        ...coleccion,
+        features: coleccion.features.map((f) =>
+            f && typeof f === 'object' && f.geometry ? { ...f, geometry: redondearGeometria(f.geometry) } : f,
+        ),
+    };
+}
+
+// Contenido de version.json: `generado` (fecha ISO) y, por archivo, sha256, bytes y
+// cantidad de elementos. archivos: [{ archivo, bytes (Buffer), features }], en ese orden.
+function crearVersion(archivos, generado = new Date().toISOString()) {
+    const version = { generado, archivos: {} };
+    for (const a of archivos) {
+        version.archivos[a.archivo] = {
+            sha256: crypto.createHash('sha256').update(a.bytes).digest('hex'),
+            bytes: a.bytes.length,
+            features: a.features,
+        };
+    }
+    return version;
+}
+
+function textoVersion(version) {
+    return JSON.stringify(version, null, 2) + '\n';
+}
 
 // La copia falló: el mensaje dice qué pasó y, si quedó algo reemplazado, cómo recuperarlo.
 class ErrorDeCopia extends Error {
@@ -342,6 +402,10 @@ function copiarCapas(origenRaiz, destinoRaiz, archivos, sistema = fs) {
 module.exports = {
     CAPAS,
     DESTINOS,
+    ARCHIVO_VERSION,
+    redondearCoordenadas,
+    crearVersion,
+    textoVersion,
     compararCapa,
     resumirRangos,
     leerPuntosShp,

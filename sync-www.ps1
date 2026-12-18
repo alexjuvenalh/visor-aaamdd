@@ -56,7 +56,8 @@ $geojson = @(
     "rio.json",
     "lago_laguna.json",
     "cuenca_transfronteriza.json",
-    "unidad_hidrografica.json"
+    "unidad_hidrografica.json",
+    "version.json"
 )
 
 $ok = 0
