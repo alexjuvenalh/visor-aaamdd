@@ -17,3 +17,51 @@ iconosRADA['AGRICOLA'] = iconosRADA['AGRÍCOLA'];
 iconosRADA['ENERGETICO'] = iconosRADA['ENERGÉTICO'];
 iconosRADA['TURISTICO'] = iconosRADA['TURÍSTICO'];
 iconosRADA['DOMESTICO - POBLACIONAL'] = iconosRADA['DOMÉSTICO - POBLACIONAL'];
+
+// ── ÍCONOS COMPARTIDOS DEL MAPA ──
+// Los marcadores RADA y la leyenda no llevan el SVG dentro del HTML: usan una imagen
+// (data: URI) de su SVG. Así los id de clipPath no se repiten en la página y no se
+// arma un SVG por marcador. Cada uso tiene un solo L.Icon, creado la primera vez que
+// se usa y compartido por todos sus marcadores: a lo sumo 11.
+
+// Los 11 usos de RADA, en el orden de la leyenda.
+var USOS_RADA = ['ACUÍCOLA', 'MINERO', 'POBLACIONAL', 'OTROS USOS', 'AGRÍCOLA',
+    'DOMÉSTICO - POBLACIONAL', 'INDUSTRIAL', 'RECREATIVO', 'PECUARIO', 'ENERGÉTICO', 'TURÍSTICO'];
+
+var urlsIconosRada = {};
+var iconosRadaMapa = {};
+
+// Uso de la leyenda para un uso de los datos: se compara en mayúsculas, las variantes
+// sin tilde van al uso con tilde y un uso desconocido o vacío va a OTROS USOS.
+function claveIconoRada(uso) {
+    var clave = String(uso || 'OTROS USOS').toUpperCase();
+    var svg = Object.prototype.hasOwnProperty.call(iconosRADA, clave) ? iconosRADA[clave] : null;
+    for (var i = 0; svg && i < USOS_RADA.length; i++) {
+        if (iconosRADA[USOS_RADA[i]] === svg) return USOS_RADA[i];
+    }
+    return 'OTROS USOS';
+}
+
+// Imagen (data: URI) del SVG del uso.
+function urlIconoRada(uso) {
+    var clave = claveIconoRada(uso);
+    if (!urlsIconosRada[clave]) {
+        urlsIconosRada[clave] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconosRADA[clave]);
+    }
+    return urlsIconosRada[clave];
+}
+
+// L.Icon compartido del uso: 28 px centrado en el punto, con el popup arriba.
+function iconoRada(uso) {
+    var clave = claveIconoRada(uso);
+    if (!iconosRadaMapa[clave]) {
+        iconosRadaMapa[clave] = L.icon({
+            iconUrl: urlIconoRada(clave),
+            iconSize: [28, 28],
+            iconAnchor: [14, 14],
+            popupAnchor: [0, -14],
+            className: 'rada-icono'
+        });
+    }
+    return iconosRadaMapa[clave];
+}
