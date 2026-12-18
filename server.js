@@ -9,8 +9,8 @@ const host = '127.0.0.1';
 
 // Solo se publican los archivos del visor. El resto del repositorio (android/,
 // scripts/, .git, node_modules, aaamdd/, odd/, www/, ...) responde 404.
-// manifest.webmanifest y sw.js son de la web instalable (PWA).
-const ARCHIVOS_PUBLICOS = ['/', '/index.html', '/instalar.html', '/manifest.webmanifest', '/sw.js'];
+// manifest.webmanifest y sw.js son de la web instalable (PWA); privacidad.html, la política de privacidad.
+const ARCHIVOS_PUBLICOS = ['/', '/index.html', '/instalar.html', '/privacidad.html', '/manifest.webmanifest', '/sw.js'];
 const SERVICE_WORKER = path.join(__dirname, 'sw.js');
 const CARPETAS_PUBLICAS = ['css', 'js', 'jsmapa', 'leaflet', 'visor', 'imagenes', 'SVG', 'apk'];
 // Llaves (.keystore, .jks) y archivos .properties nunca se sirven, aunque estén en una carpeta pública.
@@ -71,7 +71,7 @@ app.use((req, res, next) => {
     next();
 });
 
-// Serve static files: solo index.html, instalar.html y las carpetas públicas
+// Serve static files: solo los ARCHIVOS_PUBLICOS de la raíz y las carpetas públicas
 app.get(ARCHIVOS_PUBLICOS, express.static(__dirname, cacheOpts));
 for (const carpeta of CARPETAS_PUBLICAS) {
     app.use('/' + carpeta, express.static(path.join(__dirname, carpeta), cacheOpts));

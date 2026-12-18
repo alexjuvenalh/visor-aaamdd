@@ -13,6 +13,7 @@ Write-Host "==============================" -ForegroundColor DarkGray
 $files = @(
     "index.html",
     "instalar.html",
+    "privacidad.html",
     "manifest.webmanifest",
     "sw.js",
     "css\estilosmapa.css",

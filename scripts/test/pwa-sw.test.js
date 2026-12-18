@@ -212,7 +212,10 @@ test('al instalarse guarda solo la app: index.html, lo que enlaza (con su ?v=), 
     assert.match(nombres[0], CACHE_SW);
 
     const html = fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8');
-    const deIndex = enlazadas(html, INDEX);
+    // Las otras páginas que enlaza (privacidad.html) no se guardan al instalar: se guardan
+    // al abrirlas, como cualquier página (ver la prueba siguiente).
+    const deIndex = enlazadas(html, INDEX).filter((u) => !new URL(u).pathname.endsWith('.html'));
+    assert.ok(enlazadas(html, INDEX).some((u) => u.endsWith('/privacidad.html')), 'index.html enlaza privacidad.html');
     assert.ok(deIndex.some((u) => /\/css\/estilos\.css\?v=\d+$/.test(u)), 'index.html enlaza el css con ?v=');
     const iconos = JSON.parse(fs.readFileSync(path.join(RAIZ, 'manifest.webmanifest'), 'utf8')).icons.map((i) => absoluta(i.src));
     assert.deepEqual(sw.caches.urls(), [...new Set([INDEX, ...deIndex, ...iconos])].sort());

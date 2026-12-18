@@ -155,7 +155,25 @@ Review details live in Engram topics visor/security-review-2026-12, visor/reliab
   - Web manifest with display standalone and the new icons; a service worker with a safe update strategy (no stale pinning; data stays on demand); apple-touch-icon and iOS meta tags; viewport-fit=cover plus safe areas.
   - iPhone install steps in instalar.html.
   - Add the new root files to the server.js allowlist (Phase 0 R3-002).
-- T13 | S1, S2, S7 | Phase 3F: privacy policy page linked from the app and instalar.html; AAB build; verificar-release support for the AAB and the new package; release docs; new 2.0.0 APK on the website; Play listing texts in Spanish (short and full description with the disclaimer and the data source) | pending.
+- T12 | DONE in f4aca13: manifest, sw.js and js/pwa.js (web only), iOS meta tags, safe areas, iPhone steps in instalar.html. 286/286; offline smoke passes.
+- T13 | S1, S2, S7 | Phase 3F: release 2.0.0 | DONE (323/323, verificar-release OK).
+  - APK 2.0.0 sha256 9c614a76…; AAB at entregas/visor-hidrico-mdd-2.0.0.aab; both signed with cert 762d3b0581a6…
+  - Open decision: the signing certificate subject says "OU=ANA, O=Autoridad Nacional del Agua". The new package has no installs yet, so this is the only free moment to switch to a new key with a neutral subject.
+  - Risk: item 5 (release).
+  1. privacidad.html (Spanish, root, allowlisted in server.js, mirrored by sync-www.ps1), linked from the "Acerca de" note in index.html and from instalar.html. It states:
+     - who: personal non-official project; contact alexjuvenalh@gmail.com;
+     - no accounts, analytics, ads or tracking SDKs;
+     - GPS is used only on the device when the user taps it and is never sent to any server;
+     - files the user opens are processed locally;
+     - network: public data from the website and GitHub, map tiles from Google, PDFs from ana.gob.pe and snirh; those services have their own policies;
+     - layer data is public ANA information, with natural persons' document numbers hidden;
+     - not aimed at children;
+     - changes and contact; effective date.
+  2. Version 2.0.0 (versionCode 9). scripts/lib/release.js expects the new package id. Build the signed release APK and AAB outside OneDrive (init-script build dir). Replace apk/app-release.apk with the 2.0.0 APK. Update instalar.html (and www/) to v2.0.0 with the new SHA-256; the certificate fingerprint stays 762d3b0581a6….
+  3. Copy the AAB to entregas/visor-hidrico-mdd-2.0.0.aab, with entregas/ gitignored.
+  4. verificar-release: check the AAB (signature certificate = the expected fingerprint, through `keytool -printcert -jarfile`) plus the package id. `npm run verificar-release` passes.
+  5. android/README.md: the release steps for the APK and AAB, the OneDrive build workaround, and Play App Signing (upload our key).
+  6. recursos/play/ficha.md: everything to paste into Play Console. App name; short description (80 characters max); full description (4000 characters max), with the disclaimer, data source and privacy URL https://visoraaamdd.digital/privacidad.html; category; contact e-mail; suggested data-safety answers (no data collected or shared); content rating answers; target audience 18+; the screenshots list.
 - T7 | S1 | Phase 4, Play Console guidance | pending. The user is already in Play Console; at the trader-status screen we recommended "no comerciante".
 
 ## Log

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Política de privacidad de Visor Hídrico MDD, proyecto personal de apoyo, no oficial.">
+    <title>Política de privacidad - Visor Hídrico MDD</title>
+    <!-- Página sin scripts ni recursos de otros sitios (web-privacidad.test.js). -->
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f0f2f5;
+            color: #333;
+            display: flex;
+            justify-content: center;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        .container {
+            max-width: 720px;
+            width: 100%;
+            background: white;
+            border-radius: 16px;
+            padding: 32px 24px;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.1);
+        }
+        h1 { font-size: 24px; color: #2c3e50; margin-bottom: 4px; }
+        h2 { font-size: 17px; color: #2c3e50; margin: 24px 0 8px; }
+        p, li { font-size: 15px; margin-bottom: 8px; }
+        ul { padding-left: 22px; }
+        a { color: #1565C0; }
+        .subtitle { color: #555; margin-bottom: 4px; }
+        .vigencia { font-size: 13px; color: #555; }
+        .volver { margin-top: 28px; }
+        .volver a {
+            display: inline-block;
+            min-height: 44px;
+            line-height: 44px;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <main class="container">
+        <h1>Política de privacidad</h1>
+        <p class="subtitle">Visor Hídrico MDD: el sitio web visoraaamdd.digital y la app para Android.</p>
+        <p id="vigencia" class="vigencia">Vigente desde el 18 de diciembre de 2026.</p>
+
+        <section id="responsable">
+            <h2>Quién está detrás del visor</h2>
+            <p>Visor Hídrico MDD es un proyecto personal de apoyo, hecho y mantenido por una persona particular.
+               No es una aplicación oficial de la Autoridad Nacional del Agua (ANA) ni de ninguna entidad del Estado.
+               Contacto: <a href="mailto:alexjuvenalh@gmail.com">alexjuvenalh@gmail.com</a>.</p>
+        </section>
+
+        <section id="datos">
+            <h2>Qué datos personales se recopilan</h2>
+            <p>Ninguno. El visor no pide crear una cuenta ni iniciar sesión, no usa herramientas de analítica,
+               no muestra publicidad y no incluye SDK de seguimiento. El proyecto no tiene servidores propios
+               que guarden información sobre usted o sobre cómo usa el visor.</p>
+            <p>Para abrir más rápido y funcionar sin conexión, el visor guarda en su dispositivo una copia de la
+               página y de las capas de datos públicos que abrió. Esa copia no contiene datos sobre usted y se
+               borra al borrar los datos del navegador o de la app.</p>
+        </section>
+
+        <section id="ubicacion">
+            <h2>Ubicación (GPS)</h2>
+            <p>El visor usa la ubicación del dispositivo solo cuando usted toca el botón GPS, para mostrar su
+               posición y su recorrido en el mapa. La ubicación se procesa solo en el dispositivo y nunca se envía
+               a ningún servidor. El recorrido se guarda en un archivo únicamente si usted toca "Exportar Ruta", y
+               usted decide dónde guardarlo o con quién compartirlo.</p>
+            <p>Puede negar o quitar el permiso de ubicación cuando quiera, desde los ajustes del dispositivo o del
+               navegador. El resto del visor sigue funcionando sin él.</p>
+        </section>
+
+        <section id="archivos">
+            <h2>Archivos que usted abre o descarga</h2>
+            <p>Los archivos KML, KMZ, GPX o GeoJSON que usted abre con "Subir archivo" se leen y se dibujan solo en
+               su dispositivo: no se suben a ningún servidor. Las capas que descarga (KML o SHP) y la ruta que
+               exporta también se generan en el dispositivo.</p>
+        </section>
+
+        <section id="conexiones">
+            <h2>Conexiones a internet</h2>
+            <p>Para mostrar el mapa y los datos, el visor se conecta a los servicios de esta lista. Como en
+               cualquier conexión a internet, cada uno recibe datos técnicos, como la dirección IP y el tipo de
+               navegador o de dispositivo.</p>
+            <ul>
+                <li>El sitio del visor, visoraaamdd.digital, alojado en GitHub Pages, y GitHub
+                    (raw.githubusercontent.com): de ahí vienen la página y las capas de datos públicos. La app para
+                    Android también revisa ahí si hay capas más nuevas.</li>
+                <li>Google (mt1.google.com): entrega las imágenes satelitales del mapa de fondo y, para eso, recibe
+                    qué zona del mapa se está viendo.</li>
+                <li>La ANA (www.ana.gob.pe, filedarh.ana.gob.pe y snirh.ana.gob.pe): solo cuando usted abre el PDF
+                    de una resolución.</li>
+            </ul>
+            <p>Estos servicios tienen sus propias políticas de privacidad, que este proyecto no controla. Por
+               ejemplo, la de Google (<a href="https://policies.google.com/privacy">policies.google.com/privacy</a>)
+               y la de GitHub (<a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">docs.github.com</a>).</p>
+        </section>
+
+        <section id="capas">
+            <h2>Datos que muestra el mapa</h2>
+            <p>Las capas del mapa (fajas marginales, hitos, usos temporales y fuentes RADA) se basan en
+               información pública de la ANA. Los números de DNI y los RUC que empiezan con 10, que corresponden
+               a personas naturales, se ocultan y se ven como "********". Los RUC de empresas se muestran.</p>
+            <p>Si encuentra en el visor un dato personal que cree que no debería mostrarse, escriba a
+               <a href="mailto:alexjuvenalh@gmail.com">alexjuvenalh@gmail.com</a> para revisarlo.</p>
+        </section>
+
+        <section id="menores">
+            <h2>Menores de edad</h2>
+            <p>El visor es una herramienta técnica pensada para personas adultas y no está dirigido a niños. No
+               recopila datos personales de nadie, tampoco de menores de edad.</p>
+        </section>
+
+        <section id="cambios">
+            <h2>Cambios y contacto</h2>
+            <p>Si esta política cambia, la versión nueva se publicará en esta misma página
+               (visoraaamdd.digital/privacidad.html), con su fecha de vigencia. Para cualquier consulta sobre
+               privacidad, escriba a <a href="mailto:alexjuvenalh@gmail.com">alexjuvenalh@gmail.com</a>.</p>
+        </section>
+
+        <p class="volver"><a href="index.html">← Volver al visor</a></p>
+    </main>
+</body>
+</html>

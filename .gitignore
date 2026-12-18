@@ -66,5 +66,8 @@ android/app/*.keystore
 
 # Keystore properties (contains passwords)
 android/keystore.properties
+
+# Play Store bundles (.aab): built for Play Console, kept out of git (android/README.md)
+/entregas/
 # Local Pi runtime state
 .atl/

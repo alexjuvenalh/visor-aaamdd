@@ -2,7 +2,8 @@
 'use strict';
 
 // Verifica una publicación de la app Android antes de subirla: firma oficial,
-// versión, página instalar.html y que la llave no esté en git. No modifica nada.
+// paquete y versión de la APK y del AAB para Google Play, página instalar.html y que
+// la llave no esté en git. No modifica nada.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -15,6 +16,8 @@ const {
     leerVersionGradle,
     analizarApksigner,
     analizarBadging,
+    analizarKeytool,
+    analizarAab,
     revisarInstalar,
 } = require('./lib/release');
 
@@ -23,6 +26,8 @@ const APK = 'apk/app-release.apk';
 const APK_COMPILADA = 'android/app/build/outputs/apk/release/app-release.apk';
 const GRADLE = 'android/app/build.gradle';
 const ARCHIVOS_LLAVE = ['android/app/visor-aaa-mdd.keystore', 'android/keystore.properties'];
+// El AAB para Google Play, con la versión de build.gradle en el nombre. entregas/ no va a git.
+const rutaAab = (versionName) => `entregas/visor-hidrico-mdd-${versionName}.aab`;
 
 const AYUDA = `Uso: npm run verificar-release
 
@@ -30,9 +35,11 @@ Comprueba, antes de publicar una versión de la app Android, que:
   1. apk/app-release.apk sea la misma APK que salió de la compilación,
   2. esté firmada con la llave oficial (esquema v2),
   3. su paquete y versión coincidan con android/app/build.gradle,
-  4. instalar.html y www/instalar.html sean iguales y muestren esa versión,
+  4. el AAB para Google Play, entregas/visor-hidrico-mdd-<versión>.aab, esté
+     firmado con la llave oficial (keytool) y tenga ese paquete y esa versión,
+  5. instalar.html y www/instalar.html sean iguales y muestren esa versión,
      el SHA-256 de la APK y la huella oficial,
-  5. la llave y sus contraseñas no estén en git.
+  6. la llave y sus contraseñas no estén en git.
 No modifica nada. Código de salida: 0 si todo está bien, 1 si algo falla.
 Más detalles en android/README.md.
 `;
@@ -144,7 +151,43 @@ function main(argv, env, deps = {}) {
         );
     } else ok(`versión ${apk.versionName} (versionCode ${apk.versionCode}) igual a build.gradle`);
 
-    // 4. Página de instalación al día, en web y www.
+    // 4. El AAB para Google Play: firmado con la llave oficial, con el paquete y la versión de
+    // build.gradle. Sin esa versión no se sabe cómo se llama; esa falla ya quedó anotada.
+    if (gradleLegible) {
+        const aab = rutaAab(gradle.versionName);
+        const contenido = leer(aab);
+        if (contenido !== null) {
+            const firmaAab = ejecutar('keytool', ['-J-Duser.language=en', '-printcert', '-jarfile', path.join(raiz, aab)]);
+            const huellas = firmaAab.error || firmaAab.status !== 0 ? [] : analizarKeytool(firmaAab.salida);
+            if (firmaAab.error) falla(`no pude ejecutar keytool: ${firmaAab.error.message}`);
+            else if (firmaAab.status !== 0) falla(`keytool no pudo leer la firma de ${aab} (código ${firmaAab.status})`);
+            else if (!huellas.length) falla(`${aab} no está firmado`);
+            else if (huellas.length !== 1 || huellas[0] !== HUELLA_OFICIAL) {
+                const vistas = huellas.map((h) => abreviar(h)).join(', ');
+                falla(`${aab} no está firmado con la llave oficial (huella ${vistas})`);
+            } else ok(`${aab} firmado con la llave oficial (huella ${abreviar(HUELLA_OFICIAL)})`);
+
+            let manifiesto = null;
+            try {
+                manifiesto = analizarAab(contenido);
+            } catch (err) {
+                falla(`no pude leer el paquete y la versión de ${aab} (${err.message})`);
+            }
+            if (!manifiesto) {
+                // Ya quedó anotado por qué.
+            } else if (!manifiesto.paquete || manifiesto.versionCode === null || !manifiesto.versionName) {
+                falla(`no pude leer el paquete y la versión de ${aab}`);
+            } else if (manifiesto.paquete !== PAQUETE) {
+                falla(`el paquete de ${aab} es ${manifiesto.paquete}, se esperaba ${PAQUETE}`);
+            } else if (manifiesto.versionCode !== gradle.versionCode || manifiesto.versionName !== gradle.versionName) {
+                falla(
+                    `${aab} es ${manifiesto.versionName} (${manifiesto.versionCode}) pero build.gradle dice ${gradle.versionName} (${gradle.versionCode})`,
+                );
+            } else ok(`${aab}: paquete ${PAQUETE}, versión ${manifiesto.versionName} (versionCode ${manifiesto.versionCode})`);
+        }
+    }
+
+    // 5. Página de instalación al día, en web y www.
     // Si falta una copia, leer ya anotó la falla; el contenido se revisa en instalar.html.
     const web = leer('instalar.html');
     const app = leer('www/instalar.html');
@@ -156,7 +199,7 @@ function main(argv, env, deps = {}) {
         if (!problemas.length) ok(`instalar.html muestra ${version}el SHA-256 de la APK y la huella oficial`);
     }
 
-    // 5. La llave y sus contraseñas fuera de git.
+    // 6. La llave y sus contraseñas fuera de git.
     const versionadas = ejecutar('git', ['ls-files', '--', '*.keystore', '*.jks', 'android/keystore.properties']).salida.trim();
     const sinIgnorar = ARCHIVOS_LLAVE.filter((f) => ejecutar('git', ['check-ignore', '-q', f]).status !== 0);
     if (versionadas) falla(`la llave está en git: ${versionadas.replace(/\s+/g, ', ')}`);

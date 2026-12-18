@@ -168,6 +168,13 @@ test('sirve sw.js como text/javascript y sin caché: el navegador siempre revisa
     assert.equal(r.cabeceras['cache-control'], 'no-cache');
 });
 
+test('sirve la política de privacidad (privacidad.html) como página, con la caché de 1 hora', async () => {
+    const r = await pedir('/privacidad.html');
+    assert.equal(r.estado, 200);
+    assert.match(r.cabeceras['content-type'], /^text\/html/);
+    assert.equal(r.cabeceras['cache-control'], CACHE_ARCHIVOS);
+});
+
 test('los demás .js siguen con su tipo y su caché de 1 hora', async () => {
     const r = await pedir('/js/util.js');
     assert.equal(r.estado, 200);

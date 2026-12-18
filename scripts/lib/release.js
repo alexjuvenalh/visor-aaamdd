@@ -1,12 +1,19 @@
 'use strict';
 
 // Lógica para verificar una publicación de la app Android antes de subirla:
-// interpreta build.gradle, apksigner y aapt2, y revisa la página instalar.html.
+// interpreta build.gradle, apksigner, aapt2, keytool y el manifiesto del AAB, y revisa
+// la página instalar.html.
+
+const zlib = require('node:zlib');
 
 // Certificado con el que se firman todas las versiones desde la 1.3.0.
 // Si cambia, quien tenga la app instalada tiene que desinstalarla: ver android/README.md.
 const HUELLA_OFICIAL = '762d3b0581a667ce1dc683a1d4213742ab6c1be6226778068c82e1bb59956995';
-const PAQUETE = 'pe.ana.visor';
+// Paquete desde la 2.0.0 (hasta la 1.3.0 era pe.ana.visor). En Google Play no se puede
+// cambiar después de subir el primer AAB.
+const PAQUETE = 'io.github.alexjuvenalh.visormdd';
+const MANIFIESTO_AAB = 'base/manifest/AndroidManifest.xml';
+const ANDROID = 'http://schemas.android.com/apk/res/android';
 
 // Acepta versionCode 8 o versionCode = 8, y versionName con comillas simples o dobles, con o sin =.
 // Lo que no reconoce (por ejemplo, una versión calculada) queda en null.
@@ -37,6 +44,127 @@ function analizarBadging(salida) {
     const m = salida.match(/package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'/);
     if (!m) return { paquete: null, versionCode: null, versionName: null };
     return { paquete: m[1], versionCode: Number(m[2]), versionName: m[3] };
+}
+
+// Salida de: keytool -J-Duser.language=en -printcert -jarfile <aab>
+// Las huellas SHA-256 de los certificados, sin repetir y en minúsculas ([] si no está firmado).
+function analizarKeytool(salida) {
+    const huellas = new Set();
+    for (const m of salida.matchAll(/SHA-?256:\s*((?:[0-9a-f]{2}:){31}[0-9a-f]{2})\b/gi)) {
+        huellas.add(m[1].replace(/:/g, '').toLowerCase());
+    }
+    return [...huellas];
+}
+
+// Un archivo de un zip (el AAB es un zip), o null si no está. Alcanza con zip sin cifrar,
+// guardado tal cual o con deflate, y sin zip64 (el AAB pesa unos MB).
+function archivoDelZip(zip, nombre) {
+    let fin = -1;
+    for (let i = zip.length - 22; i >= Math.max(0, zip.length - 22 - 0xffff); i--) {
+        if (zip.readUInt32LE(i) === 0x06054b50) {
+            fin = i;
+            break;
+        }
+    }
+    if (fin < 0) throw new Error('no es un archivo zip');
+    let pos = zip.readUInt32LE(fin + 16);
+    for (let n = zip.readUInt16LE(fin + 10); n > 0; n--) {
+        if (zip.readUInt32LE(pos) !== 0x02014b50) throw new RangeError('índice del zip');
+        const metodo = zip.readUInt16LE(pos + 10);
+        const tamano = zip.readUInt32LE(pos + 20);
+        const largoNombre = zip.readUInt16LE(pos + 28);
+        const local = zip.readUInt32LE(pos + 42);
+        if (zip.toString('utf8', pos + 46, pos + 46 + largoNombre) === nombre) {
+            if (zip.readUInt32LE(local) !== 0x04034b50) throw new RangeError('cabecera del archivo');
+            const inicio = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+            if (inicio + tamano > zip.length) throw new RangeError('datos del archivo');
+            const datos = zip.subarray(inicio, inicio + tamano);
+            if (metodo === 0) return datos;
+            if (metodo === 8) return zlib.inflateRawSync(datos);
+            throw new Error(`${nombre} usa una compresión que no conozco (método ${metodo})`);
+        }
+        pos += 46 + largoNombre + zip.readUInt16LE(pos + 30) + zip.readUInt16LE(pos + 32);
+    }
+    return null;
+}
+
+// Campos de un mensaje protobuf, [número, valor]: un número (varint) o un Buffer (texto o
+// mensaje). Los de 32 y 64 bits se saltean: el manifiesto no los usa para lo que se lee.
+function camposProtobuf(buf) {
+    const campos = [];
+    let pos = 0;
+    const varint = () => {
+        let valor = 0;
+        for (let factor = 1; ; factor *= 128) {
+            if (pos >= buf.length) throw new RangeError('varint');
+            const byte = buf[pos++];
+            valor += (byte & 0x7f) * factor;
+            if (byte < 0x80) return valor;
+        }
+    };
+    while (pos < buf.length) {
+        const clave = varint();
+        const numero = Math.floor(clave / 8);
+        const tipo = clave % 8;
+        if (tipo === 0) campos.push([numero, varint()]);
+        else if (tipo === 2) {
+            const largo = varint();
+            campos.push([numero, buf.subarray(pos, pos + largo)]);
+            pos += largo;
+        } else if (tipo === 1) pos += 8;
+        else if (tipo === 5) pos += 4;
+        else throw new RangeError(`tipo de campo ${tipo}`);
+        if (pos > buf.length) throw new RangeError('mensaje cortado');
+    }
+    return campos;
+}
+
+// Texto del primer campo `numero` que trae bytes, o ''.
+function textoProtobuf(campos, numero) {
+    const campo = campos.find(([n, valor]) => n === numero && Buffer.isBuffer(valor));
+    return campo ? campo[1].toString('utf8') : '';
+}
+
+// AndroidManifest.xml de un AAB, en el protobuf de aapt2: XmlNode (1: elemento) >
+// XmlElement (3: nombre, 4: atributos) > XmlAttribute (1: espacio de nombres, 2: nombre,
+// 3: valor). Devuelve el paquete y la versión de <manifest>; lo que no encuentra queda en null.
+function analizarManifiestoProto(buf) {
+    const nulos = { paquete: null, versionCode: null, versionName: null };
+    const nodo = camposProtobuf(buf).find(([n, valor]) => n === 1 && Buffer.isBuffer(valor));
+    if (!nodo) return nulos;
+    const elemento = camposProtobuf(nodo[1]);
+    if (textoProtobuf(elemento, 3) !== 'manifest') return nulos;
+    const atributos = new Map();
+    for (const [n, valor] of elemento) {
+        if (n !== 4 || !Buffer.isBuffer(valor)) continue;
+        const atributo = camposProtobuf(valor);
+        atributos.set(`${textoProtobuf(atributo, 1)}|${textoProtobuf(atributo, 2)}`, textoProtobuf(atributo, 3));
+    }
+    const codigo = atributos.get(`${ANDROID}|versionCode`) || '';
+    return {
+        paquete: atributos.get('|package') || null,
+        versionCode: /^\d+$/.test(codigo) ? Number(codigo) : null,
+        versionName: atributos.get(`${ANDROID}|versionName`) || null,
+    };
+}
+
+// Paquete y versión de un AAB (el contenido del archivo). Si no lo puede leer, lanza un
+// error con el motivo en castellano.
+function analizarAab(aab) {
+    let manifiesto;
+    try {
+        manifiesto = archivoDelZip(aab, MANIFIESTO_AAB);
+    } catch (err) {
+        if (err instanceof RangeError) throw new Error('el zip está cortado o dañado');
+        throw err;
+    }
+    if (!manifiesto) throw new Error(`no tiene ${MANIFIESTO_AAB}`);
+    try {
+        return analizarManifiestoProto(manifiesto);
+    } catch (err) {
+        if (err instanceof RangeError) throw new Error('el AndroidManifest.xml del AAB está dañado');
+        throw err;
+    }
 }
 
 function abreviar(hex) {
@@ -95,5 +223,7 @@ module.exports = {
     leerVersionGradle,
     analizarApksigner,
     analizarBadging,
+    analizarKeytool,
+    analizarAab,
     revisarInstalar,
 };

@@ -68,7 +68,8 @@ test('el panel de controles de index.html muestra la nota "Acerca de" con el avi
     const html = leer('index.html');
     const nota = elemento(html, 'acerca-de');
     assert.ok(nota, 'falta la nota #acerca-de');
-    assert.equal(textoVisible(nota.contenido), `Acerca de: ${AVISO}`);
+    // Después del aviso, el enlace a la política de privacidad (web-privacidad.test.js).
+    assert.equal(textoVisible(nota.contenido), `Acerca de: ${AVISO} Política de privacidad`);
     // Adentro del panel: en el celular se ve al abrirlo con el botón ☰.
     assert.ok(adentroDelDiv(html, 'controls-body').includes(nota.html), 'la nota no está en #controls-body');
 });
@@ -97,6 +98,7 @@ test('ningún texto que se ve dice "Visor AAA", "Visor GIS ANA" ni "la APK es la
         'index.html': textoVisible(leer('index.html')),
         // Salvo el aviso que nombra la app vieja para que la desinstalen.
         'instalar.html': textoVisible(aviso ? instalar.replace(aviso.html, '') : instalar),
+        'privacidad.html': textoVisible(leer('privacidad.html')),
         'strings.xml': textoVisible(leer('android/app/src/main/res/values/strings.xml')),
         'capacitor.config.json': JSON.parse(leer('capacitor.config.json')).appName,
         'package.json': JSON.parse(leer('package.json')).description,

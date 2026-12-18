@@ -118,7 +118,10 @@ test('instalar.html sigue mostrando la APK: la misma versión en la insignia, el
 });
 
 test('los enlaces de descarga de la APK siguen siendo los mismos', () => {
-    const descargas = enlaces(leer('instalar.html')).map((a) => [atributo(a, 'href'), atributo(a, 'target')]);
+    // Solo los que bajan la APK: instalar.html también enlaza la política de privacidad.
+    const descargas = enlaces(leer('instalar.html'))
+        .map((a) => [atributo(a, 'href'), atributo(a, 'target')])
+        .filter(([href]) => /\.apk$/i.test(href || ''));
     assert.deepEqual(descargas, [
         ['apk/app-release.apk', '_blank'],
         ['https://visoraaamdd.digital/apk/app-release.apk', '_blank'],
