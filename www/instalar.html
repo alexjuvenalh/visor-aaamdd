@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Instalar Visor AAA - Madre de Dios</title>
+    <title>Instalar Visor Hídrico MDD</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
@@ -90,6 +90,17 @@
         .step-content strong {
             color: #2c3e50;
         }
+        .aviso-no-oficial {
+            background: #e3f2fd;
+            border-left: 4px solid #1565C0;
+            border-radius: 8px;
+            padding: 12px 14px;
+            font-size: 13px;
+            line-height: 1.5;
+            color: #333;
+            margin: 0 0 20px 0;
+            text-align: left;
+        }
         .warning {
             background: #fff3cd;
             border: 1px solid #ffc107;
@@ -159,8 +170,13 @@
 </head>
 <body>
     <div class="container">
-        <h1>📱 Visor AAA - Madre de Dios</h1>
-        <p class="subtitle">App Android del Visor GIS ANA</p>
+        <h1>📱 Visor Hídrico MDD</h1>
+        <p class="subtitle">App Android del visor de datos hídricos de Madre de Dios</p>
+
+        <p class="aviso-no-oficial">
+            ℹ️ Proyecto personal de apoyo. No es una aplicación oficial de la Autoridad Nacional del Agua (ANA)
+            ni de ninguna entidad del Estado. Los datos provienen de información pública de la ANA.
+        </p>
 
         <div class="badge">✅ APK Firmado - v1.3.0</div>
 
@@ -178,10 +194,10 @@
             ⬇️ Descargar APK v1.3.0
         </a>
 
-        <div class="warning">
-            🔄 <strong>¿Ya tenías instalada una versión anterior (v1.2.1 o antes)?</strong>
-            Desinstalala primero y después instalá esta. Es una sola vez: la app se firmó con una llave nueva
-            y Android no deja actualizar encima de la anterior. Las próximas versiones se actualizan normal.
+        <div class="warning" id="app-anterior">
+            🔄 <strong>¿Tenés instalada la app anterior, "Visor AAA - Madre de Dios"?</strong>
+            Desinstalala antes de instalar esta. Visor Hídrico MDD es otra app: no reemplaza a la anterior,
+            y si no la desinstalás te quedan las dos.
         </div>
 
         <!-- Pasos -->
@@ -222,7 +238,7 @@
         </div>
 
         <details class="verificacion">
-            <summary>🔐 Comprobar que la APK es la oficial (opcional)</summary>
+            <summary>🔐 Comprobar que la APK es auténtica (opcional)</summary>
             <p>SHA-256 del archivo <strong>app-release.apk</strong>:</p>
             <code id="sha256-apk">966794bf28c2d887381f532d08c25d67075710965e147d36d10b7f29c9538dcb</code>
             <p>Huella SHA-256 del certificado con que se firma la app:</p>
@@ -261,7 +277,7 @@
         </div>
 
         <p class="version">
-            Visor AAA - Madre de Dios v1.3.0<br>
+            Visor Hídrico MDD · Madre de Dios v1.3.0<br>
             APK Signature Scheme v2 — pe.ana.visor
         </p>
     </div>

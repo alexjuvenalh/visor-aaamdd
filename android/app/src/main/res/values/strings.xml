@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Visor AAA - Madre de Dios</string>
-    <string name="title_activity_main">Visor AAA - Madre de Dios</string>
-    <string name="package_name">pe.ana.visor</string>
-    <string name="custom_url_scheme">pe.ana.visor</string>
+    <string name="app_name">Visor Hídrico MDD</string>
+    <string name="title_activity_main">Visor Hídrico MDD</string>
+    <string name="package_name">io.github.alexjuvenalh.visormdd</string>
+    <string name="custom_url_scheme">io.github.alexjuvenalh.visormdd</string>
 </resources>

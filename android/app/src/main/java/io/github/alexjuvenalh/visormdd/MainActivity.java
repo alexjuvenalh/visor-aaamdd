@@ -1,4 +1,4 @@
-package pe.ana.visor;
+package io.github.alexjuvenalh.visormdd;
 
 import com.getcapacitor.BridgeActivity;
 

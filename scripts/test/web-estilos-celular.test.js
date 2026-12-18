@@ -275,6 +275,19 @@ test('el aviso "⏳ Cargando…" de una capa se lee sobre el panel de controles 
     }
 });
 
+test('la nota "Acerca de" del panel de controles se ve en la computadora y en el celular, en su propia fila y con contraste de 4,5:1', () => {
+    const general = HOJAS.flatMap((hoja) => reglas(leer(path.join('css', hoja))).filter((r) => r.media === null));
+    const computadora = declaracionesDe(general, '.acerca-de');
+    const celular = { ...computadora, ...declaracionesDe(reglasCelular(), '.acerca-de') };
+    const panel = color('#f5f5f5');
+    for (const [pantalla, nota] of Object.entries({ computadora, celular })) {
+        assert.notEqual(nota.display, 'none', pantalla);
+        assert.equal(nota['flex-basis'], '100%', `${pantalla}: su propia fila en el panel`);
+        const texto = color(nota.color);
+        assert.ok(texto && contraste(texto, panel) >= 4.5, `${pantalla}: color ${nota.color || 'falta'}`);
+    }
+});
+
 test('la etiqueta del uso RADA se ve como antes (9 px, hasta 70 px de ancho, centrada) y se oculta como los nombres de los hitos', () => {
     const mapa = reglas(leer('css/estilosmapa.css')).filter((r) => r.media === null);
     const etiqueta = declaracionesDe(mapa, '.leaflet-tooltip.hito-label.rada-etiqueta');

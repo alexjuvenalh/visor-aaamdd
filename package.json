@@ -1,7 +1,7 @@
 {
-  "name": "visor-aaamdd",
+  "name": "visor-hidrico-mdd",
   "version": "1.0.0",
-  "description": "Visor GIS ANA Madre de Dios",
+  "description": "Visor Hídrico MDD: visor de datos hídricos de Madre de Dios. Proyecto personal de apoyo, no oficial.",
   "scripts": {
     "start": "node server.js",
     "actualizar": "node scripts/actualizar-visor.js",

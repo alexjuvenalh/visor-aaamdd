@@ -1,4 +1,11 @@
-# App Android del Visor: firma y publicación
+# App Android Visor Hídrico MDD: firma y publicación
+
+## Nombre y paquete
+
+- La app se llama **Visor Hídrico MDD** y su paquete (`namespace` y `applicationId` en `android/app/build.gradle`) es `io.github.alexjuvenalh.visormdd`. `MainActivity` está en `android/app/src/main/java/io/github/alexjuvenalh/visormdd/`.
+- Es un proyecto personal de apoyo, no una app oficial de la ANA: el visor (`index.html`) e `instalar.html` lo avisan.
+- Hasta la 1.3.0 se llamaba "Visor AAA - Madre de Dios" y su paquete era `pe.ana.visor`. Para Android la 2.0.0 es otra app y no se instala encima de la vieja: por eso `instalar.html` pide desinstalar la app vieja, sea cual sea su versión.
+- La llave de firma sigue siendo la misma (ver abajo): cambiar el paquete no la cambia.
 
 ## La llave de firma
 
@@ -18,8 +25,8 @@
 
 - Hasta la 1.2.1 la app se firmaba con otra llave (huella `a702d9d3e30a…`). Se había creado en mayo de 2026 y estaba guardada solo dentro de la carpeta del proyecto.
 - El 12/10/2026 la carpeta del proyecto se rearmó desde git. Como la llave estaba excluida de git, se perdió: no apareció en esta PC, ni en la .67, ni en ningún respaldo.
-- Por eso la 1.3.0 se firmó con una llave nueva, y `instalar.html` avisa que quien tenga la 1.2.1 o una anterior la desinstale una vez.
-- El aviso se puede quitar cuando ya no queden celulares con la 1.2.1 o anterior.
+- Por eso la 1.3.0 se firmó con una llave nueva, y `instalar.html` avisaba que quien tuviera la 1.2.1 o una anterior la desinstalara una vez.
+- Ese aviso ya no está: con el paquete nuevo de la 2.0.0, `instalar.html` pide desinstalar la app vieja, de cualquier versión.
 
 ## Cómo publicar una versión nueva
 
@@ -42,7 +49,7 @@ La copia de `instalar.html` que viaja dentro de la APK no se usa en la app, así
 
 1. Que `apk/app-release.apk` sea la misma APK que salió de la compilación.
 2. Que esté firmada con la llave oficial (esquema v2, con la huella de arriba).
-3. Que su paquete (`pe.ana.visor`) y su versión coincidan con `build.gradle`.
+3. Que su paquete sea el que espera `scripts/lib/release.js` (hoy `pe.ana.visor`, el de la 1.3.0 publicada) y que su versión coincida con `build.gradle`.
 4. Que `instalar.html` y `www/instalar.html` sean iguales y muestren esa versión, el SHA-256 de la APK y la huella oficial.
 5. Que la llave y sus contraseñas no estén en git.
 

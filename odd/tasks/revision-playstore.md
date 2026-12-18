@@ -11,6 +11,12 @@ Review details live in Engram topics visor/security-review-2026-12, visor/reliab
 - S6: Phase 2 decisions:
   - "Solo redondear a ~10 cm (Recomendado)": geometry only, and it also affects downloads;
   - "Sí, abrir al instante (Recomendado)": the app opens with its bundled data and fetches new monthly data in the background.
+- S7: Phase 3 decisions:
+  - app name: "Visor Hídrico MDD";
+  - package: "io.github.alexjuvenalh.visormdd (Recomendado)";
+  - icon: "si tu lo creas ahora despues lo puedo reemplazar con otro??" (the parent designs one now; it can be replaced in any later version);
+  - personal data: "Ocultar solo los DNI; mantener RUC (Recomendado)".
+  - Public contact e-mail for the privacy policy and the Play listing: "el correo es alexjuvenalh@gmail.com".
 
 ## Tasks
 - T0 | S3 | Phase 0: remove the hardcoded password; restrict server.js | DONE, commit 1b7d4fa.
@@ -103,11 +109,40 @@ Review details live in Engram topics visor/security-review-2026-12, visor/reliab
      - Delete shared files after Share resolves, or clear cache/compartir before each write (js/descargas.js:265).
      - Add a test for a rejected Capacitor watchPosition promise in scripts/test/app-gps.test.js. Change js/gps.js only if that test exposes a bug.
 - Dropped from Phase 2 (L5): moving the hito resolution text into a separate table.
-- T6 | S1, S2 | Phase 3, Play Store and PWA | pending. Before the AAB, also update the pre-existing vulnerable dependencies (npm audit --omit=dev: 12, including critical @capacitor/android; all fixes are non-major).
-  - Non-official name, package and icon (the user decides).
-  - Disclaimer, privacy policy and the DNI data decision.
-  - AAB with verificar-release support; Play App Signing with our key; listing assets.
-  - PWA: manifest, service worker, icons, iOS meta tags and iPhone instructions. Add the PWA root files to the server.js allowlist (Phase 0 R3-002).
+- T6 | S1, S2, S7 | Phase 3, Play Store and PWA | umbrella for T8-T13 | pending.
+- T8 | S2, S7 | Phase 3A: rebrand to a non-official app | worker R | DONE except the versionCode 9 / "2.0.0" bump and the release.js package id, which moved to T13: they must ship together with the rebuilt APK, or verificar-release fails against the published 1.3.0. Do NOT push instalar.html before T13. Risk: item 3 (package id and app name change).
+  1. Android:
+     - android/app/build.gradle: namespace and applicationId become `io.github.alexjuvenalh.visormdd`; versionCode 9, versionName "2.0.0".
+     - Move MainActivity to java/io/github/alexjuvenalh/visormdd/ and update its package line.
+     - res/values/strings.xml: app_name and title_activity_main become "Visor Hídrico MDD"; package_name and custom_url_scheme become the new id.
+     - capacitor.config.json: appId and appName.
+     - Check AndroidManifest.xml for hardcoded ids (provider authorities must use ${applicationId}).
+  2. scripts/lib/release.js and its tests (release.test.js, verificar-release.test.js): the expected package becomes the new id. Leave the version that instalar.html shows (v1.3.0) and the APK checks alone; T13 rebuilds the APK.
+  3. Non-official identity:
+     - index.html <title> and meta description use "Visor Hídrico MDD".
+     - A visible "Acerca de" note in the controls panel says: "Proyecto personal de apoyo. No es una aplicación oficial de la Autoridad Nacional del Agua (ANA) ni de ninguna entidad del Estado. Los datos provienen de información pública de la ANA."
+     - instalar.html:
+       - use the new name and the same disclaimer;
+       - replace "Visor GIS ANA" and "la APK es la oficial" with neutral wording, e.g. "Comprobar que la APK es auténtica";
+       - add: if the old app "Visor AAA - Madre de Dios" is installed, uninstall it, because the new one is a different app;
+       - the statement that the app is not on the Play Store stays for now.
+     - package.json name and description; server.js startup text; android/README.md.
+- T9 | S7 | Phase 3B: icon, splash and store graphics, without the ANA logo | worker I | pending.
+  - Source recursos/icono.svg: a water drop over a simple map or grid, in the viewer palette (#1565C0, #2E7D32, white). No text, no ANA logo.
+  - Generate Android legacy and round icons (mipmap 48/72/96/144/192), adaptive foregrounds (108 dp: 108/162/216/324/432) and the background color, plus splash.png for every drawable* folder (icon on a plain background, no old text).
+  - Web: imagenes/favicon.png, imagenes/apple-touch-icon.png (180), imagenes/icono-192.png, imagenes/icono-512.png, imagenes/icono-maskable-512.png.
+  - Play: recursos/play/icono-512.png and recursos/play/grafico-1024x500.png, with the name "Visor Hídrico MDD" and a short tagline.
+  - Use a temporary sharp install in TMP, not a project dependency.
+- T10 | S7 | Phase 3C: hide DNI numbers, keep RUC, in uso_temporal | pending. Risk: item 2 (personal data).
+  - The actualizar pipeline blanks the document number of natural persons (DNI) and keeps companies' RUC, in the current data too.
+  - version.json is regenerated.
+  - Popups, search and downloads never show a DNI.
+- T11 | S1 | Phase 3D: update the 12 vulnerable production dependencies (non-major fixes), including critical @capacitor/android; run `npx cap sync`; compile-check | pending. Risk: item 5.
+- T12 | S2 | Phase 3E: iPhone PWA | pending.
+  - Web manifest with display standalone and the new icons; a service worker with a safe update strategy (no stale pinning; data stays on demand); apple-touch-icon and iOS meta tags; viewport-fit=cover plus safe areas.
+  - iPhone install steps in instalar.html.
+  - Add the new root files to the server.js allowlist (Phase 0 R3-002).
+- T13 | S1, S2, S7 | Phase 3F: privacy policy page linked from the app and instalar.html; AAB build; verificar-release support for the AAB and the new package; release docs; new 2.0.0 APK on the website; Play listing texts in Spanish (short and full description with the disclaimer and the data source) | pending.
 - T7 | S1 | Phase 4, Play Console guidance | pending. The user is already in Play Console; at the trader-status screen we recommended "no comerciante".
 
 ## Log
@@ -139,3 +174,6 @@ Review details live in Engram topics visor/security-review-2026-12, visor/reliab
   - Tests: 220/220.
   - The app hash equals version.json for all 4 published layers (no BOM, no CR/LF).
   - Follow-up: a published file with a BOM would be re-downloaded on every start.
+- L9: Phase 2 was pushed (a0218da) and verified live, with the version.json hashes matching all 4 published layers.
+  - The user answered S7.
+  - Phase 3 is split into T8-T13, run in waves of two workers to stay under the Anthropic rate limit.

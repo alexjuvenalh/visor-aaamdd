@@ -6,8 +6,8 @@
     <meta name="msapplication-TileColor" content="#ffffff">
     <meta name="theme-color" content="#ffffff">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Visor GIS de la Autoridad Nacional del Agua - Madre de Dios">
-    <title>Visor AAA Madre de Dios</title>
+    <meta name="description" content="Visor Hídrico MDD: mapa de fajas marginales, hitos, usos temporales y fuentes RADA de Madre de Dios. Proyecto personal de apoyo, no oficial.">
+    <title>Visor Hídrico MDD</title>
 
     <!-- Leaflet (local) -->
     <link rel="stylesheet" href="leaflet/leaflet.css">
@@ -23,11 +23,11 @@
 
     <!-- Estilos. estilos.css va primero y celular.css al final: ninguna hoja pisa el
          diseño de celular, tampoco tablet.css con el celular en horizontal. -->
-    <link rel="stylesheet" href="css/estilos.css?v=7"/>
+    <link rel="stylesheet" href="css/estilos.css?v=8"/>
     <link rel="stylesheet" href="css/estilosmapa.css?v=8"/>
     <link rel="stylesheet" href="css/tablet.css?v=6" media="screen and (min-width: 768px)"/>
     <link rel="stylesheet" href="css/computadora.css?v=6" media="screen and (min-width: 1200px)"/>
-    <link rel="stylesheet" href="css/celular.css?v=7"/>
+    <link rel="stylesheet" href="css/celular.css?v=8"/>
 </head>
 
 <body>
@@ -100,6 +100,9 @@
                     <button id="btn-gps" class="btn-gps-primary">📍 GPS</button>
                     <button id="btn-export-gps" class="btn-export">📤 Exportar Ruta</button>
                 </div>
+
+                <!-- Acerca de: el visor no es oficial (instalar.html lleva el mismo aviso) -->
+                <p id="acerca-de" class="acerca-de"><strong>Acerca de:</strong> Proyecto personal de apoyo. No es una aplicación oficial de la Autoridad Nacional del Agua (ANA) ni de ninguna entidad del Estado. Los datos provienen de información pública de la ANA.</p>
             </div>
         </div>
 

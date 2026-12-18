@@ -9,6 +9,10 @@
 .btn-descarga { font-size: 12px; padding: 6px 12px; cursor: pointer; background: #455A64; color: white; border: none; border-radius: 5px; }
 .btn-descarga:hover { background: #37474F; }
 
+/* Nota "Acerca de" al final del panel de controles: el visor no es oficial. En la
+   computadora ocupa su propia fila, debajo de los controles, en letra chica. */
+.acerca-de { flex-basis: 100%; font-size: 12px; line-height: 1.4; color: #333; }
+
 /* "⏳ Cargando…" junto a la casilla de una capa mientras carga (jsmapa/index.js lo
    crea con estilo en línea). Más oscuro que su #555: sobre el panel semitransparente
    de Capas Base, encima del mapa, el gris no llega a 4,5:1 de contraste. */

@@ -68,6 +68,6 @@ for (const carpeta of CARPETAS_PUBLICAS) {
 
 const server = app.listen(port, host, () => {
     const { address, port: puerto } = server.address();
-    console.log(`Visor GIS ANA Madre de Dios - http://${address}:${puerto}`);
+    console.log(`Visor Hídrico MDD - http://${address}:${puerto}`);
     console.log('Compresión gzip activa | Cache 1h |:', __dirname);
 });
