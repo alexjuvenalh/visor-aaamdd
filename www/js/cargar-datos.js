@@ -18,7 +18,10 @@
  * Web: solo los archivos del mismo sitio (visor/geojson), nunca GitHub.
  * App (Capacitor): abre al instante con los archivos que trae la APK. En segundo plano
  * compara visor/geojson/version.json de GitHub con el de la APK, baja de a uno los
- * archivos que cambiaron, los valida y los guarda en Cache Storage. Desde ahí (una capa
+ * archivos que cambiaron y guarda en Cache Storage solo los que tienen el sha256 de
+ * version.json y se pueden leer con sus elementos. Si el sha256 no coincide (el CDN de
+ * GitHub puede servir una copia vieja junto a un version.json nuevo), no guarda nada y el
+ * arranque siguiente reintenta; sin crypto.subtle no baja nada. Desde ahí (una capa
  * ya abierta, en el arranque siguiente) se usa lo guardado, solo si es más nuevo que lo
  * de la APK; si está dañado, se vuelve a la APK. Las fallas en segundo plano no
  * muestran aviso.
@@ -376,6 +379,10 @@
     // la consola: sin aviso.
     function buscarActualizacion() {
         if (!window.caches) return Promise.resolve();
+        if (!puedeComprobarSha256()) {
+            console.warn('[Datos] Sin crypto.subtle no se puede comprobar lo que se baje de GitHub; no se buscan datos nuevos');
+            return Promise.resolve();
+        }
         return leerVersionLocal().then(function (local) {
             if (!local) return; // sin version.json en la APK no hay con qué comparar
             return pedirTextoConLimite(GITHUB_BASE + VERSION_URL, ESPERA_VERSION_MS).then(function (texto) {
@@ -394,7 +401,6 @@
     }
 
     // Baja una capa si GitHub tiene otra distinta de la de la APK y todavía no está guardada.
-    // Se guarda solo si se puede leer y tiene los elementos que dice version.json.
     function actualizarArchivo(cache, file, local, remota) {
         var archivo = file.url.split('/').pop();
         var nueva = remota.archivos[archivo];
@@ -410,23 +416,56 @@
                 return; // ya bajada
             }
             return pedirTextoConLimite(GITHUB_BASE + file.url, ESPERA_ARCHIVO_MS).then(function (texto) {
-                var datos = JSON.parse(texto);
-                if (!esColeccion(datos) || datos.features.length !== nueva.features) {
-                    throw new Error('no coincide con version.json');
-                }
-                return cache.put(file.url, new Response(texto, {
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-Visor-Generado': remota.generado,
-                        'X-Visor-Sha256': nueva.sha256,
-                        'X-Visor-Features': String(datos.features.length)
-                    }
-                }));
-            }).then(function () {
-                console.log('⬇️ ' + file.name + ': datos nuevos guardados para el próximo arranque');
+                return guardarSiCoincide(cache, file, remota, nueva, texto);
             });
         }).catch(function (err) {
             console.warn('[Datos] No se pudo bajar ' + file.name + ' de GitHub', err);
+        });
+    }
+
+    // Guarda lo bajado de una capa solo si es la que describe version.json: el sha256 de su
+    // texto es el de version.json, se puede leer y tiene sus elementos. Si el sha256 no
+    // coincide (el CDN de GitHub puede servir una copia vieja junto a un version.json nuevo),
+    // no guarda nada: sigue lo de la APK o lo bajado antes, y el próximo arranque reintenta.
+    function guardarSiCoincide(cache, file, remota, nueva, texto) {
+        return sha256(texto).then(function (huella) {
+            if (huella !== nueva.sha256) {
+                console.warn('[Datos] ' + file.name + ' de GitHub no coincide con el sha256 de version.json; no se guarda y se reintenta en el próximo arranque');
+                return;
+            }
+            var datos = JSON.parse(texto);
+            if (!esColeccion(datos) || datos.features.length !== nueva.features) {
+                throw new Error('no coincide con version.json');
+            }
+            return cache.put(file.url, new Response(texto, {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Visor-Generado': remota.generado,
+                    'X-Visor-Sha256': huella,
+                    'X-Visor-Features': String(datos.features.length)
+                }
+            })).then(function () {
+                console.log('⬇️ ' + file.name + ': datos nuevos guardados para el próximo arranque');
+            });
+        });
+    }
+
+    // crypto.subtle solo existe en un contexto seguro (la app abre en https://localhost).
+    function puedeComprobarSha256() {
+        var cripto = window.crypto;
+        return !!(cripto && cripto.subtle && typeof cripto.subtle.digest === 'function' &&
+            typeof window.TextEncoder === 'function');
+    }
+
+    // SHA-256 del texto en UTF-8, en hexadecimal y minúsculas, como el sha256 de version.json.
+    function sha256(texto) {
+        return window.crypto.subtle.digest('SHA-256', new window.TextEncoder().encode(texto)).then(function (resumen) {
+            var bytes = new Uint8Array(resumen);
+            var hex = '';
+            for (var i = 0; i < bytes.length; i++) {
+                hex += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+            }
+            return hex;
         });
     }
 

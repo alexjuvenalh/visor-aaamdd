@@ -2,10 +2,12 @@
 
 // Pruebas del cargador de capas del visor (js/cargar-datos.js) sin navegador:
 // cargan util.js y cargar-datos.js en un contexto vm con un DOM mínimo, un fetch
-// falso, relojes manuales y, para la app, Capacitor y Cache Storage falsos.
+// falso, relojes manuales y, para la app, Capacitor y Cache Storage falsos. La app
+// calcula el sha256 de lo que baja con el crypto.subtle de Node.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -38,14 +40,22 @@ const VERSION_APK = {
         'rada_fuente.json': { sha256: 'rada-1', bytes: 100, features: 4 },
     },
 };
+// El de GitHub trae el sha256 del texto que sirve GitHub, como lo escribe crearVersion.
+const HITO_GITHUB = datos('faja_hito', 7, 'github');
+const RADA_GITHUB = datos('rada_fuente', 6, 'github');
 const VERSION_NUEVA = {
     generado: '2027-01-05T00:00:00.000Z',
     archivos: {
         ...VERSION_APK.archivos,
-        'faja_hito.json': { sha256: 'hito-2', bytes: 100, features: 7 },
-        'rada_fuente.json': { sha256: 'rada-2', bytes: 100, features: 6 },
+        'faja_hito.json': { sha256: sha256(HITO_GITHUB), bytes: 100, features: 7 },
+        'rada_fuente.json': { sha256: sha256(RADA_GITHUB), bytes: 100, features: 6 },
     },
 };
+
+// SHA-256 en hexadecimal (minúsculas) del texto que sirve el fetch falso para ese cuerpo.
+function sha256(cuerpo) {
+    return crypto.createHash('sha256').update(typeof cuerpo === 'string' ? cuerpo : JSON.stringify(cuerpo)).digest('hex');
+}
 
 function datos(archivo, n, origen) {
     return coleccion(Array.from({ length: n }, (_, i) => punto(i + 1, -69 - i / 100, -12, { capa: archivo, origen })));
@@ -62,8 +72,8 @@ function rutasLocales() {
 // GitHub con datos más nuevos de hitos y RADA.
 const RUTAS_GITHUB = {
     [VERSION_GITHUB]: VERSION_NUEVA,
-    [github('faja_hito')]: datos('faja_hito', 7, 'github'),
-    [github('rada_fuente')]: datos('rada_fuente', 6, 'github'),
+    [github('faja_hito')]: HITO_GITHUB,
+    [github('rada_fuente')]: RADA_GITHUB,
 };
 
 // Los objetos creados dentro del contexto vm tienen otros prototipos: se comparan en JSON.
@@ -150,9 +160,11 @@ function botonCon(el, texto) {
 
 // --- Red, relojes y Cache Storage falsos -------------------------------------
 
+// Un texto o unos bytes (Buffer) se sirven tal cual; un objeto, en JSON.
 function respuesta(cuerpo) {
     if (cuerpo === undefined) return new Response('No encontrado', { status: 404 });
-    return new Response(typeof cuerpo === 'string' ? cuerpo : JSON.stringify(cuerpo), { status: 200 });
+    const tal = typeof cuerpo === 'string' || cuerpo instanceof Uint8Array;
+    return new Response(tal ? cuerpo : JSON.stringify(cuerpo), { status: 200 });
 }
 
 // fetch falso. Lo que no está en rutas responde 404; las urls de `fallan` no responden
@@ -232,6 +244,7 @@ function crearEntorno({
     manuales = [],
     almacen = new Map(),
     confirmar = () => true,
+    cripto = crypto.webcrypto, // null: sin crypto; {}: crypto sin subtle
 } = {}) {
     const doc = crearDocumento();
     const divMapa = doc.body.appendChild(doc.createElement('div'));
@@ -243,8 +256,9 @@ function crearEntorno({
     const recargas = [];
     const arranques = [];
     const preguntas = [];
+    const consola = { warn: [] }; // el primer argumento de cada console.warn
     const s = {
-        console: { log() {}, info() {}, warn() {}, error() {} },
+        console: { log() {}, info() {}, warn: (mensaje) => consola.warn.push(String(mensaje)), error() {} },
         document: doc,
         fetch: red.fetch,
         setTimeout: relojes.setTimeout,
@@ -253,6 +267,7 @@ function crearEntorno({
         Event,
         AbortController,
         Response,
+        TextEncoder,
         caches,
         addEventListener: eventos.addEventListener.bind(eventos),
         removeEventListener: eventos.removeEventListener.bind(eventos),
@@ -264,6 +279,7 @@ function crearEntorno({
         },
     };
     if (app) s.Capacitor = { isNativePlatform: () => true };
+    if (cripto) s.crypto = cripto;
     s.window = s;
     // Cada 'datos-cargados' anota qué capas principales estaban cargadas en ese momento.
     s.addEventListener('datos-cargados', () => {
@@ -276,13 +292,16 @@ function crearEntorno({
     const antesDeCargar = arranques.length;
     doc.readyState = 'complete';
     eventos.dispatchEvent(new Event('load'));
-    return { s, doc, divMapa, red, relojes, caches, almacen, recargas, arranques, preguntas, antesDeCargar };
+    return { s, doc, divMapa, red, relojes, caches, almacen, recargas, arranques, preguntas, consola, antesDeCargar };
 }
 
 const vuelta = () => new Promise((resolver) => setImmediate(resolver));
 
-async function hasta(condicion) {
-    for (let i = 0; i < 300 && !condicion(); i++) await vuelta();
+// crypto.subtle calcula el sha256 en otro hilo: además de 300 vueltas del bucle, se espera
+// hasta `ms` de tiempo real.
+async function hasta(condicion, ms = 5000) {
+    const limite = Date.now() + ms;
+    for (let i = 0; !condicion() && (i < 300 || Date.now() < limite); i++) await vuelta();
     assert.ok(condicion(), 'la condición esperada no llegó a cumplirse');
 }
 
@@ -574,14 +593,30 @@ test('App: si lo guardado está dañado, usa los datos de la APK sin aviso', asy
 
 test('App: lo bajado que no se puede leer o no coincide con version.json no se guarda, sin aviso', async () => {
     const almacen = new Map();
+    const hitoCortado = '{"type":"FeatureCollection","features":['; // cortado
+    const radaCorta = datos('rada_fuente', 5, 'github'); // version.json dice 6
+    // version.json trae el sha256 de lo que sirve GitHub: solo fallan la lectura y la cantidad.
+    const version = {
+        ...VERSION_NUEVA,
+        archivos: {
+            ...VERSION_NUEVA.archivos,
+            'faja_hito.json': { ...VERSION_NUEVA.archivos['faja_hito.json'], sha256: sha256(hitoCortado) },
+            'rada_fuente.json': { ...VERSION_NUEVA.archivos['rada_fuente.json'], sha256: sha256(radaCorta) },
+        },
+    };
     const rutas = {
         ...RUTAS_GITHUB,
-        [github('faja_hito')]: '{"type":"FeatureCollection","features":[', // cortado
-        [github('rada_fuente')]: datos('rada_fuente', 5, 'github'), // version.json dice 6
+        [VERSION_GITHUB]: version,
+        [github('faja_hito')]: hitoCortado,
+        [github('rada_fuente')]: radaCorta,
     };
     const primera = crearEntorno({ app: true, almacen, rutas });
-    await hasta(() => primera.red.pedidos.includes(github('rada_fuente')));
-    await calma();
+    await hasta(() => primera.consola.warn.length === 2);
+    assert.deepEqual(primera.consola.warn, [
+        '[Datos] No se pudo bajar faja_hito de GitHub',
+        '[Datos] No se pudo bajar rada_fuente de GitHub',
+    ]);
+    assert.equal(almacen.size, 0);
     assert.equal(aviso(primera), null);
 
     const segunda = crearEntorno({ app: true, almacen, manuales: [VERSION_GITHUB] });
@@ -633,4 +668,123 @@ test('App: sin version.json en la APK no consulta GitHub y usa sus propios archi
     assert.deepEqual(e.red.pedidosA(GITHUB), []);
     assert.equal(aviso(e), null);
     assert.equal(e.arranques.length, 1, 'datos-cargados una sola vez');
+});
+
+// --- App: solo se guarda lo que tiene el sha256 de version.json ----------------
+
+const NO_COINCIDE = (nombre) =>
+    `[Datos] ${nombre} de GitHub no coincide con el sha256 de version.json; no se guarda y se reintenta en el próximo arranque`;
+const SIN_SUBTLE = '[Datos] Sin crypto.subtle no se puede comprobar lo que se baje de GitHub; no se buscan datos nuevos';
+
+test('App: una copia vieja de GitHub con los mismos elementos pero otro sha256 no se guarda: sigue la de la APK y el próximo arranque la vuelve a bajar', async () => {
+    const almacen = new Map();
+    const hitoViejo = datos('faja_hito', 7, 'github-viejo'); // los 7 elementos de version.json, con otro texto
+    const primera = crearEntorno({ app: true, almacen, rutas: { ...RUTAS_GITHUB, [github('faja_hito')]: hitoViejo } });
+    await hasta(() => almacen.has(local('rada_fuente'))); // RADA se baja después de los hitos
+    const hito = await primera.s.Datos.cargar('faja_hito');
+    assert.equal(hito.features[0].properties.origen, 'local', 'la capa sale de la APK');
+    assert.equal(hito.features.length, 5);
+    assert.deepEqual([...almacen.keys()], [local('rada_fuente')], 'la copia vieja no se guarda');
+    assert.deepEqual(primera.consola.warn, [NO_COINCIDE('faja_hito')]);
+    assert.equal(aviso(primera), null);
+
+    // En el próximo arranque GitHub ya sirve los hitos nuevos: los vuelve a bajar y los guarda.
+    const segunda = crearEntorno({ app: true, almacen, rutas: RUTAS_GITHUB });
+    await hasta(() => almacen.has(local('faja_hito')));
+    assert.deepEqual(segunda.red.pedidosA(GITHUB), [VERSION_GITHUB, github('faja_hito')], 'reintenta solo lo que no guardó');
+    const nuevo = await segunda.s.Datos.cargar('faja_hito');
+    assert.equal(nuevo.features[0].properties.origen, 'github');
+    assert.equal(nuevo.features.length, 7);
+    assert.deepEqual(segunda.consola.warn, []);
+});
+
+test('App: una copia vieja de GitHub para datos aún más nuevos no toca la que ya se había bajado, que sigue en uso, y el próximo arranque reintenta', async () => {
+    const almacen = await bajarActualizacion(); // enero: hitos (7) y RADA (6)
+    const hitoDeEnero = { ...almacen.get(local('faja_hito')) };
+    // Febrero: cambian los hitos (siguen siendo 7) y RADA, pero GitHub todavía sirve los hitos de enero.
+    const hitoFebrero = datos('faja_hito', 7, 'github-febrero');
+    const radaFebrero = datos('rada_fuente', 6, 'github-febrero');
+    const versionFebrero = {
+        generado: '2027-02-05T00:00:00.000Z',
+        archivos: {
+            ...VERSION_NUEVA.archivos,
+            'faja_hito.json': { sha256: sha256(hitoFebrero), bytes: 100, features: 7 },
+            'rada_fuente.json': { sha256: sha256(radaFebrero), bytes: 100, features: 6 },
+        },
+    };
+    const febrero = { ...RUTAS_GITHUB, [VERSION_GITHUB]: versionFebrero, [github('rada_fuente')]: radaFebrero };
+    const segunda = crearEntorno({ app: true, almacen, rutas: febrero });
+    await hasta(() => almacen.get(local('rada_fuente')).texto === JSON.stringify(radaFebrero)); // RADA va después
+    assert.deepEqual(almacen.get(local('faja_hito')), hitoDeEnero, 'la copia de enero queda como estaba');
+    assert.deepEqual(segunda.consola.warn, [NO_COINCIDE('faja_hito')]);
+    const hito = await segunda.s.Datos.cargar('faja_hito');
+    assert.equal(hito.features[0].properties.origen, 'github', 'se sigue usando la copia de enero');
+    assert.equal(hito.features.length, 7);
+    assert.equal(aviso(segunda), null);
+
+    // Próximo arranque: GitHub ya sirve los hitos de febrero; los vuelve a bajar y los guarda.
+    const tercera = crearEntorno({ app: true, almacen, rutas: { ...febrero, [github('faja_hito')]: hitoFebrero } });
+    await hasta(() => almacen.get(local('faja_hito')).texto === JSON.stringify(hitoFebrero));
+    assert.deepEqual(tercera.red.pedidosA(GITHUB), [VERSION_GITHUB, github('faja_hito')], 'reintenta solo lo que no guardó');
+    assert.equal((await tercera.s.Datos.cargar('faja_hito')).features[0].properties.origen, 'github-febrero');
+    assert.deepEqual(tercera.consola.warn, []);
+});
+
+test('App: lo bajado con el sha256 de version.json se guarda, también con ñ, ° y º, y se usa desde ahí', async () => {
+    const hitoConTildes = coleccion(
+        Array.from({ length: 7 }, (_, i) =>
+            punto(i + 1, -69.2, -12.6, { nombre: `Hito ${i + 1}° Nº ${i + 1}, río Piñi Piñi`, origen: 'github' }),
+        ),
+    );
+    const version = {
+        ...VERSION_NUEVA,
+        archivos: { ...VERSION_NUEVA.archivos, 'faja_hito.json': { sha256: sha256(hitoConTildes), bytes: 100, features: 7 } },
+    };
+    const almacen = new Map();
+    const rutas = { ...RUTAS_GITHUB, [VERSION_GITHUB]: version, [github('faja_hito')]: hitoConTildes };
+    const e = crearEntorno({ app: true, almacen, rutas });
+    await hasta(() => almacen.size === 2);
+    assert.deepEqual(e.consola.warn, []);
+    assert.deepEqual(plano(await e.s.Datos.cargar('faja_hito')), hitoConTildes, 'una capa todavía no abierta sale de lo guardado');
+
+    const segunda = crearEntorno({ app: true, almacen, manuales: [VERSION_GITHUB] });
+    assert.deepEqual(plano(await segunda.s.Datos.cargar('faja_hito')), hitoConTildes);
+    assert.deepEqual(plano(await segunda.s.Datos.cargar('rada_fuente')), RADA_GITHUB);
+});
+
+test('App: sin crypto.subtle no puede comprobar el sha256: no consulta GitHub, no guarda nada y usa los datos de la APK, sin aviso', async () => {
+    for (const [caso, cripto] of [['crypto sin subtle', {}], ['sin crypto', null]]) {
+        const e = crearEntorno({ app: true, rutas: RUTAS_GITHUB, cripto });
+        await hasta(() => e.consola.warn.length > 0 || e.almacen.size === 2);
+        await calma();
+        assert.equal(e.almacen.size, 0, `${caso}: no guarda nada`);
+        assert.deepEqual(e.red.pedidosA(GITHUB), [], `${caso}: no baja lo que no puede comprobar`);
+        assert.deepEqual(e.consola.warn, [SIN_SUBTLE], caso);
+        const hito = await e.s.Datos.cargar('faja_hito');
+        assert.equal(hito.features[0].properties.origen, 'local', caso);
+        assert.equal(hito.features.length, 5, caso);
+        assert.equal(aviso(e), null, caso);
+        assert.deepEqual(e.arranques, [[]], caso);
+    }
+});
+
+// GitHub sirve los bytes de visor/geojson tal cual. La app lee su texto (sin BOM ni otra
+// codificación) y le calcula el sha256: tiene que dar el de version.json (crearVersion).
+test('App: el sha256 que la app calcula sobre el texto de cada capa publicada es el de version.json, así que la guarda', async () => {
+    const dir = path.join(RAIZ, 'visor', 'geojson');
+    const bytes = (archivo) => fs.readFileSync(path.join(dir, `${archivo}.json`));
+    const version = JSON.parse(bytes('version').toString('utf8'));
+    const apkVieja = { generado: '2000-01-01T00:00:00.000Z', archivos: VERSION_APK.archivos };
+    const rutas = { [VERSION_LOCAL]: apkVieja, [VERSION_GITHUB]: bytes('version') };
+    for (const nombre of Object.keys(PRINCIPALES)) rutas[github(nombre)] = bytes(nombre);
+    const almacen = new Map();
+    const e = crearEntorno({ app: true, almacen, rutas });
+    await hasta(() => almacen.size === 4 || e.consola.warn.length > 0, 60000);
+    assert.deepEqual(e.consola.warn, [], 'ninguna capa publicada queda sin guardar');
+
+    const segunda = crearEntorno({ app: true, almacen, rutas: { [VERSION_LOCAL]: apkVieja }, manuales: [VERSION_GITHUB] });
+    for (const nombre of Object.keys(PRINCIPALES)) {
+        const capa = await segunda.s.Datos.cargar(nombre);
+        assert.equal(capa.features.length, version.archivos[`${nombre}.json`].features, `${nombre}: sale de lo guardado`);
+    }
 });

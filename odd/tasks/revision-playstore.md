@@ -130,3 +130,12 @@ Review details live in Engram topics visor/security-review-2026-12, visor/reliab
   - 215/215 tests pass.
   - Data bytes: faja_poligono 11.50 MB -> 9.29 MB, faja_hito 7.66 -> 7.61, uso 0.19 -> 0.18, rada 3.32 -> 3.30.
   - Open notes: long popups in landscape can sit under the zoom buttons (autoPanPadding); htmlIconoRada is unused but kept; placeholder #999 is unchanged.
+- L7: Native review of 1737c3c (T3 loader) approved (review-56cf93328ce14d12) with advisories.
+  - R3-001/R4-001 must be fixed now as T3.7: the app background updater stores a downloaded layer only when the SHA-256 of its downloaded text equals version.json's sha256 for that file. Otherwise it stores nothing and retries on a later start. Reason: the GitHub raw CDN can serve a stale layer next to a fresh version.json, and that stale copy would be pinned as current.
+  - R3-003 (Reintentar reloads the page) and R3-004 (test reads the real data files) are follow-ups.
+  - R3-002 is satisfied: map commit 30fd9d8 lands before the loader.
+- L8: T3.7 done by a worker.
+  - Layers are stored only when the SHA-256 of the downloaded text matches version.json; with no crypto.subtle nothing is stored.
+  - Tests: 220/220.
+  - The app hash equals version.json for all 4 published layers (no BOM, no CR/LF).
+  - Follow-up: a published file with a BOM would be re-downloaded on every start.

@@ -92,7 +92,7 @@ Con `--aplicar`, además de las capas, se escribe `version.json` en `visor/geojs
 
 `generado` es la fecha y hora (UTC) del `--aplicar`; por archivo van el SHA-256, el tamaño en bytes y la cantidad de elementos. `version.json` se reemplaza al final, después de las capas.
 
-La app Android lo usa para tener los datos al día sin una APK nueva: abre con los datos que trae la APK y, en segundo plano, compara su `version.json` con el publicado en GitHub. Si el de GitHub es más nuevo, baja de a una las capas que cambiaron, revisa que se puedan leer y que tengan la cantidad de elementos de `version.json`, y las guarda. Desde ahí las usa en lugar de las de la APK (una capa que ya estaba abierta cambia en el arranque siguiente), siempre que sean más nuevas que las de la APK. Por eso, después de `--aplicar`, el commit y el push publican los datos nuevos para la web y para la app.
+La app Android lo usa para tener los datos al día sin una APK nueva: abre con los datos que trae la APK y, en segundo plano, compara su `version.json` con el publicado en GitHub. Si el de GitHub es más nuevo, baja de a una las capas que cambiaron y solo guarda las que tienen exactamente el SHA-256 de `version.json`, se pueden leer y tienen su cantidad de elementos. Si GitHub todavía entrega una copia vieja, no la guarda y lo vuelve a intentar en el arranque siguiente. Desde ahí las usa en lugar de las de la APK (una capa que ya estaba abierta cambia en el arranque siguiente), siempre que sean más nuevas que las de la APK. Por eso, después de `--aplicar`, el commit y el push publican los datos nuevos para la web y para la app.
 
 ## Bajas
 
