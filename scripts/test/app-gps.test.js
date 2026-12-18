@@ -200,7 +200,7 @@ function capacitorFalso({ clearWatchFalla = false } = {}) {
     geo.getCurrentPosition = () => new Promise((ok, error) => { geo.pedidos.push({ ok, error }); });
     geo.watchPosition = (opciones, callback) => {
         const s = { callback };
-        s.id = new Promise((resolver) => { s.resolver = resolver; });
+        s.id = new Promise((resolver, rechazar) => { s.resolver = resolver; s.rechazar = rechazar; });
         geo.seguimientos.push(s);
         return s.id;
     };
@@ -213,6 +213,9 @@ function capacitorFalso({ clearWatchFalla = false } = {}) {
     cap.Plugins = {
         Geolocation: geo,
         Filesystem: {
+            rmdir() {
+                return Promise.resolve();
+            },
             writeFile(opciones) {
                 cap.escritos.push(opciones);
                 return Promise.resolve({ uri: 'file:///data/user/0/pe.ana.visor/cache/' + opciones.path });
@@ -369,6 +372,55 @@ test('GPS en la app: detener antes de que llegue el id igual corta el seguimient
     assert.deepEqual(rechazos, [], 'el fallo de clearWatch queda atrapado');
 });
 
+test('GPS en la app: si la Promise de watchPosition falla, se detiene, avisa y se puede volver a empezar', async () => {
+    const rechazos = [];
+    const anotar = (motivo) => rechazos.push(motivo);
+    process.on('unhandledRejection', anotar);
+    try {
+        const cap = capacitorFalso();
+        const e = crearEntorno({ capacitor: cap });
+        e.boton.click();
+        cap.geo.pedidos[0].ok(INICIO);
+        await esperar();
+        assert.equal(e.gs.active, true);
+
+        cap.geo.seguimientos[0].rechazar(errorCapacitor('OS-PLUG-GLOC-0003', 'Location permission request was denied.'));
+        await hasta(() => e.alertas.length > 0);
+        await esperar();
+        assert.deepEqual(e.alertas, ['❌ Error GPS: Permiso denegado. Activa en: Ajustes → Permisos → Ubicación']);
+        assert.equal(e.gs.watchId, null);
+        assert.equal(e.gs.active, false);
+        assert.equal(e.boton.textContent, '📍 GPS');
+        assert.equal(e.mapa.controles.length, 0, 'se quita el indicador de precisión');
+        assert.deepEqual(cap.geo.detenidos, [], 'no hay un id que detener');
+
+        // Una posición que llega tarde no se suma al recorrido.
+        cap.geo.seguimientos[0].callback(SEGUNDA, null);
+        assert.equal(e.gs.trackCoords.length, 1);
+
+        // El siguiente toque vuelve a buscar.
+        e.boton.click();
+        assert.equal(cap.geo.pedidos.length, 2);
+        assert.equal(e.boton.textContent, '⏳ Buscando...');
+
+        // Si el usuario ya lo había detenido, el fallo no muestra nada.
+        const cap2 = capacitorFalso();
+        const e2 = crearEntorno({ capacitor: cap2 });
+        e2.boton.click();
+        cap2.geo.pedidos[0].ok(INICIO);
+        await esperar();
+        e2.boton.click();
+        cap2.geo.seguimientos[0].rechazar(errorCapacitor('OS-PLUG-GLOC-0010', 'Could not obtain location in time.'));
+        await esperar();
+        await esperar();
+        assert.deepEqual(e2.alertas, []);
+        assert.equal(e2.boton.textContent, '📍 GPS');
+    } finally {
+        process.off('unhandledRejection', anotar);
+    }
+    assert.deepEqual(rechazos, [], 'el fallo de watchPosition queda atrapado');
+});
+
 test('GPS en la app: reconoce los códigos de error de Capacitor y quita el aviso "Buscando GPS"', async () => {
     const casos = [
         ['OS-PLUG-GLOC-0003', 'Location permission request was denied.', '❌ Error GPS: Permiso denegado. Activa en: Ajustes → Permisos → Ubicación'],
@@ -479,6 +531,38 @@ test('GPS: cada posición buena reinicia la cuenta de errores; 10 errores seguid
     assert.equal(e.gs.active, false);
     assert.equal(e.mapa.controles.length, 0);
     assert.equal(e.boton.textContent, '📍 GPS');
+});
+
+test('GPS: el botón usa colores con buen contraste: naranja con texto negro, azul y verde', async () => {
+    const colores = (e) => [e.boton.style.background, e.boton.style.color];
+    const e = crearEntorno();
+    e.boton.click();
+    assert.deepEqual(colores(e), ['#FF9800', '#000'], 'buscando');
+    e.geo.pedidos[0].ok(INICIO);
+    await esperar();
+    assert.deepEqual(colores(e), ['#1565C0', ''], 'activo (texto blanco del CSS)');
+    e.boton.click();
+    assert.deepEqual(colores(e), ['#2E7D32', ''], 'detenido');
+
+    // Cancelar la búsqueda también vuelve al verde con texto blanco.
+    e.boton.click();
+    assert.deepEqual(colores(e), ['#FF9800', '#000']);
+    e.boton.click();
+    assert.deepEqual(colores(e), ['#2E7D32', '']);
+});
+
+test('GPS: el botón sigue cambiando de estado: buscando, activo y listo (como antes)', async () => {
+    const estado = (e) => [e.boton.textContent, e.boton.style.background];
+    const e = crearEntorno();
+    e.boton.click();
+    const buscando = estado(e);
+    e.geo.pedidos[0].ok(INICIO);
+    await esperar();
+    const activo = estado(e);
+    e.boton.click();
+    const listo = estado(e);
+    assert.deepEqual([buscando[0], activo[0], listo[0]], ['⏳ Buscando...', '📍 GPS ACTIVO', '📍 GPS']);
+    assert.equal(new Set([buscando[1], activo[1], listo[1]]).size, 3, 'cada estado tiene su color');
 });
 
 test('GPS: si el mapa todavía no existe, avisa y no se rompe', () => {

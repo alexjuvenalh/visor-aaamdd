@@ -1,8 +1,11 @@
 /* ============================================
    ESTILOS MÓVIL - Visor ANA
    Bottom sheet para controles, touch targets 44px+
+   Vale para celulares en vertical (hasta 480 px de ancho) y en horizontal
+   (pantalla táctil de hasta 500 px de alto). index.html carga esta hoja al
+   final: ninguna otra la pisa, tampoco tablet.css con el celular acostado.
    ============================================ */
-@media screen and (max-width: 480px) {
+@media (max-width: 480px), (max-height: 500px) and (pointer: coarse) {
     /* === LAYOUT PRINCIPAL === */
     .container {
         display: flex;
@@ -54,7 +57,10 @@
         max-width: 400px;
         background: #f5f5f5;
         border-radius: 16px;
-        box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+        /* La segunda sombra, sin desenfoque y extendida 100vmax, es el fondo oscuro:
+           cubre el mapa y no el panel, y no atrapa toques (igual que antes). Un
+           ::before con position: fixed no sirve: con transform queda dentro del panel. */
+        box-shadow: 0 8px 32px rgba(0,0,0,0.3), 0 0 0 100vmax rgba(0, 0, 0, 0.5);
         z-index: 1000;
         display: flex;
         flex-direction: column;
@@ -63,26 +69,19 @@
         border: none;
     }
 
-    /* Backdrop oscuro detrás del modal */
-    #controls.controls-expanded::before {
-        content: '';
-        position: fixed;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        background: rgba(0, 0, 0, 0.5);
-        z-index: -1;
-        pointer-events: none;
-    }
-
-    /* === HEADER DEL PANEL MODAL === */
+    /* === HEADER DEL PANEL MODAL (un <button>) === */
     #controls-header {
         flex-shrink: 0;
         display: flex;
         align-items: center;
         justify-content: space-between;
         padding: 10px 14px;
+        margin: 0;
+        border: none;
+        font: inherit;
+        text-align: left;
+        -webkit-appearance: none;
+        appearance: none;
         background: #2c3e50;
         color: white;
         border-radius: 16px 16px 0 0;
@@ -185,6 +184,7 @@
         overflow-wrap: break-word;
         word-break: break-word;
         line-height: 1.3;
+        min-height: 44px;
     }
 
     #controls input[type="checkbox"] {
@@ -209,9 +209,9 @@
         font-weight: 600;
         padding: 7px 8px;
         min-width: 44px;
-        min-height: 40px;
+        min-height: 44px;
         cursor: pointer;
-        background: #607D8B;
+        background: #455A64;
         color: white;
         border: none;
         border-radius: 8px;
@@ -219,12 +219,13 @@
         -webkit-tap-highlight-color: transparent;
     }
     .btn-descarga:active {
-        background: #455A64;
+        background: #37474F;
     }
 
     button, .btn, .btn-descarga, #btn-buscar,
     #btn-gps, #btn-export-gps, #btn-limpiar-kml {
-        min-height: 40px;
+        min-height: 44px;
+        min-width: 44px;
         touch-action: manipulation;
         -webkit-tap-highlight-color: transparent;
     }
@@ -236,10 +237,11 @@
         margin-top: 6px;
     }
 
+    /* 16 px en los campos: con menos, el iPhone agranda la página al escribir. */
     #search-box input {
         flex: 1;
         padding: 8px 10px;
-        font-size: 14px;
+        font-size: 16px;
         border: 1px solid #ccc;
         border-radius: 8px;
         min-height: 44px;
@@ -248,7 +250,7 @@
     #search-box button {
         padding: 8px 14px;
         font-size: 16px;
-        background: #3498db;
+        background: #1565C0;
         color: white;
         border: none;
         border-radius: 8px;
@@ -256,7 +258,7 @@
         min-width: 44px;
     }
     #search-box button:active {
-        background: #2980b9;
+        background: #0D47A1;
     }
 
     /* === FILA MOBILE (Archivos, GPS) === */
@@ -273,7 +275,8 @@
         margin-top: 6px;
     }
 
-    #file-input-box label {
+    /* Misma especificidad que en estilos.css (que carga antes): gana esta. */
+    #controls #file-input-box label {
         font-size: 13px;
         font-weight: 600;
         padding: 4px 0;
@@ -291,7 +294,7 @@
         padding: 8px 12px;
         font-size: 14px;
         cursor: pointer;
-        background: #f44336;
+        background: #C62828;
         color: white;
         border: none;
         border-radius: 8px;
@@ -303,22 +306,23 @@
         font-weight: 600;
         padding: 8px 14px;
         cursor: pointer;
-        background: #4CAF50;
+        background: #2E7D32;
         color: white;
         border: none;
         border-radius: 8px;
         flex: 1;
     }
     #btn-gps.btn-gps-primary:active {
-        background: #388E3C;
+        background: #1B5E20;
     }
 
+    /* Sobre naranja, texto negro (el blanco no llega a 4,5:1 de contraste). */
     #btn-export-gps.btn-export {
         font-size: 12px;
         padding: 8px 10px;
         cursor: pointer;
         background: #FF9800;
-        color: white;
+        color: #000;
         border: none;
         border-radius: 8px;
         flex: 1;
@@ -364,10 +368,10 @@
         min-height: 44px;
         font-weight: 600;
     }
-    .btn-gps-export.gpx { background: #4CAF50; color: white; }
-    .btn-gps-export.geojson { background: #2196F3; color: white; }
-    .btn-gps-export.txt { background: #FF9800; color: white; }
-    .btn-gps-export.limpiar { background: #f44336; color: white; }
+    .btn-gps-export.gpx { background: #2E7D32; color: white; }
+    .btn-gps-export.geojson { background: #1565C0; color: white; }
+    .btn-gps-export.txt { background: #FF9800; color: #000; }
+    .btn-gps-export.limpiar { background: #C62828; color: white; }
     .btn-gps-export:active { opacity: 0.8; }
 
     /* === COORDENADAS UTM === */
@@ -384,7 +388,7 @@
         flex: 1;
         min-width: 60px;
         width: auto;
-        font-size: 14px;
+        font-size: 16px;
         padding: 8px 10px;
         border: 2px solid #3498db;
         border-radius: 6px;
@@ -411,7 +415,7 @@
         padding: 8px 14px;
         cursor: pointer;
         background: #E65100;
-        color: white;
+        color: #000;
         border: none;
         border-radius: 8px;
         min-height: 44px;
@@ -424,7 +428,7 @@
         opacity: 1 !important;
     }
     #btn-ir-coordenada:active {
-        background: #BF360C;
+        background: #F57C00;
     }
 
     /* === MAPA === */
@@ -443,14 +447,23 @@
 
     /* === PANEL CAPAS BASE COLAPSABLE (móvil) === */
 
-    /* Botón toggle: visible solo en móvil, estilo Leaflet control */
+    /* Botón toggle: visible solo en móvil, estilo Leaflet control, 44 px para el dedo.
+       Es un <button>: sin el borde, el relleno ni la letra de botón del navegador. */
     .capas-base-panel .capas-base-toggle {
         display: flex;
         align-items: center;
         justify-content: center;
-        width: 28px;
-        height: 28px;
-        font-size: 14px;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        margin: 0;
+        border: none;
+        -webkit-appearance: none;
+        appearance: none;
+        color: inherit;
+        font-family: inherit;
+        line-height: 1;
+        font-size: 20px;
         cursor: pointer;
         background: white;
         border-radius: 4px;
@@ -486,10 +499,25 @@
         position: absolute;
         top: 6px;
         right: 6px;
-        font-size: 16px;
-        width: 36px;
-        height: 36px;
+        font-size: 18px;
+        width: 44px;
+        height: 44px;
         z-index: 2;
+    }
+    /* El título deja lugar al botón ✕ de cerrar. Queda fijo arriba al desplazar la
+       lista: con fondo blanco, las filas no se ven a través. */
+    .capas-base-panel:not(.collapsed) h4 {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding-right: 48px;
+        background: #fff;
+    }
+
+    /* Filas de capas base: 44 px de alto para tocarlas con el dedo */
+    .capas-base-panel label {
+        min-height: 44px;
     }
 
     /* Arranca colapsado en móvil */
@@ -501,9 +529,16 @@
     .capas-base-panel .capas-base-content {
         display: none;
     }
-    /* JS remueve .collapsed al tocar toggle, entonces .capas-base-panel sin .collapsed = expandido */
+    /* JS remueve .collapsed al tocar toggle, entonces .capas-base-panel sin .collapsed = expandido.
+       La lista se desplaza si no entra (con filas de 44 px pasa con el celular acostado)
+       y termina arriba del botón ☰: 10 px de margen, 16 de relleno y 90 para el botón.
+       El ✕ queda fijo arriba. El límite va en la lista porque .info.legend (más abajo)
+       le pone max-height: none al panel. */
     .capas-base-panel:not(.collapsed) .capas-base-content {
         display: block;
+        max-height: calc(100vh - 116px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
     }
 
     /* === LEYENDA EN MÓVIL (ultra-compacta: 1 línea de colores + ℹ️) === */
@@ -527,7 +562,7 @@
 
     /* Botón ℹ️ para ver íconos RADA */
     .btn-leyenda-rada {
-        font-size: 11px;
+        font-size: 20px;
         padding: 2px 5px;
         border: 1px solid #bbb;
         border-radius: 3px;
@@ -535,12 +570,25 @@
         cursor: pointer;
         touch-action: manipulation;
         -webkit-tap-highlight-color: transparent;
-        min-height: 26px;
-        min-width: 26px;
+        min-height: 44px;
+        min-width: 44px;
         line-height: 1;
     }
     .btn-leyenda-rada:active {
         background: #e0e0e0;
+    }
+
+    /* Resultado de la búsqueda: 14 px en el celular (js/search.js pone 13 px en línea). */
+    #buscar-estado {
+        font-size: 14px !important;
+    }
+
+    /* === ZOOM DE LEAFLET: botones de 44 px === */
+    .leaflet-bar a,
+    .leaflet-touch .leaflet-bar a {
+        width: 44px;
+        height: 44px;
+        line-height: 44px;
     }
 
     /* Mini-leyenda RADA flotante */

@@ -226,12 +226,14 @@ function pluginsDeArchivos() {
 }
 
 // contenido: texto (KML, GeoJSON, GPX, CSV) o Blob (el .zip del SHP).
+// Devuelve una Promise que se cumple al terminar: true si el archivo se descargó, o se
+// guardó y se abrió Compartir; false si no se pudo guardar (ya se le avisó al usuario).
 function descargarArchivo(nombre, contenido, tipo) {
     var plugins = pluginsDeArchivos();
     if (plugins) return compartirArchivo(plugins, nombre, contenido);
     var blob = typeof contenido === 'string' ? new Blob([contenido], { type: tipo }) : contenido;
     descargarConEnlace(nombre, blob);
-    return Promise.resolve();
+    return Promise.resolve(true);
 }
 
 function descargarConEnlace(nombre, blob) {
@@ -256,12 +258,33 @@ function blobABase64(blob) {
     });
 }
 
-function compartirArchivo(plugins, nombre, contenido) {
-    var datos = typeof contenido === 'string'
-        ? Promise.resolve({ data: contenido, encoding: 'utf8' })
-        : blobABase64(contenido).then(function(base64) { return { data: base64 }; });
+// Los archivos se guardan y se comparten de a uno: cada uno espera a que se cierre el
+// menú Compartir del anterior. Así, vaciar compartir/ nunca borra un archivo que el
+// menú abierto todavía ofrece, y Share no rechaza un segundo menú ("sharing is in progress").
+var colaCompartir = Promise.resolve();
 
-    return datos.then(function(d) {
+function compartirArchivo(plugins, nombre, contenido) {
+    var tarea = colaCompartir.then(function() {
+        return guardarYCompartir(plugins, nombre, contenido);
+    });
+    colaCompartir = tarea.then(null, function() {}); // la cola sigue aunque algo falle
+    return tarea;
+}
+
+// Borra lo que quedó en compartir/ de descargas anteriores, para que la caché no crezca
+// con cada archivo. La primera vez la carpeta no existe y rmdir falla: no importa.
+function vaciarCarpetaCompartir(plugins) {
+    return Promise.resolve().then(function() {
+        return plugins.Filesystem.rmdir({ path: CARPETA_COMPARTIR, directory: 'CACHE', recursive: true });
+    }).catch(function() {});
+}
+
+function guardarYCompartir(plugins, nombre, contenido) {
+    return vaciarCarpetaCompartir(plugins).then(function() {
+        return typeof contenido === 'string'
+            ? { data: contenido, encoding: 'utf8' }
+            : blobABase64(contenido).then(function(base64) { return { data: base64 }; });
+    }).then(function(d) {
         var opciones = { path: CARPETA_COMPARTIR + '/' + nombre, data: d.data, directory: 'CACHE', recursive: true };
         if (d.encoding) opciones.encoding = d.encoding;
         return plugins.Filesystem.writeFile(opciones);
@@ -272,14 +295,41 @@ function compartirArchivo(plugins, nombre, contenido) {
                 if (err && /cancel/i.test(err.message || '')) return;
                 throw err;
             });
+    }).then(function() {
+        return true;
     }).catch(function(err) {
         console.error('[Descargas] No se pudo guardar ' + nombre, err);
         alert('No se pudo guardar el archivo ' + nombre + '.\n' + ((err && err.message) || ''));
+        return false;
+    });
+}
+
+// === CAPAS QUE TODAVÍA NO SE CARGARON ===
+// Las capas principales se cargan recién al encenderlas (window.Datos, en
+// js/cargar-datos.js). Antes de descargar una se pide a Datos.cargar, que nunca
+// rechaza y, si no la consigue, deja la global como estaba; después se lee la global
+// como siempre. Sin window.Datos se descarga en el acto, como antes.
+var NOMBRE_EN_DATOS = { faja: 'faja_poligono', hito: 'faja_hito', uso: 'uso_temporal', rada: 'rada_fuente' };
+
+function conCapaCargada(capa, descargar) {
+    var datos = window.Datos;
+    var nombre = NOMBRE_EN_DATOS[capa];
+    if (!nombre || !datos || typeof datos.cargar !== 'function') return descargar();
+    return Promise.resolve().then(function() {
+        return datos.cargar(nombre);
+    }).catch(function(err) {
+        console.warn('[Descargas] No se pudo cargar ' + nombre, err);
+    }).then(function() {
+        return descargar();
     });
 }
 
 // Descargar como KML
 function descargarCapa(capa) {
+    return conCapaCargada(capa, function() { return descargarKml(capa); });
+}
+
+function descargarKml(capa) {
     var geojson, nombre, tipo;
     if (capa === 'faja') { geojson = window.faja_poligono; nombre = 'Faja_Marginal'; tipo = 'faja'; }
     else if (capa === 'hito') { geojson = window.faja_hito; nombre = 'Hitos_Faja'; tipo = 'hito'; }
@@ -298,6 +348,10 @@ function descargarCapa(capa) {
 
 // Descargar como SHP real (usa @mapbox/shp-write + JSZip)
 function descargarCapaShp(capa) {
+    return conCapaCargada(capa, function() { return descargarShp(capa); });
+}
+
+function descargarShp(capa) {
     var geojson, nombre, tipoGeo;
     if (capa === 'faja') { geojson = window.faja_poligono; nombre = 'PoligonoFajaMarginal'; tipoGeo = 'polygon'; }
     else if (capa === 'hito') { geojson = window.faja_hito; nombre = 'HitosFajaMarginal'; tipoGeo = 'point'; }
@@ -351,8 +405,12 @@ function descargarCapaShp(capa) {
     descargarComoGeoJSON(geojson, nombre);
 }
 
+// El aviso sale cuando termina la descarga: en la app, un alert mientras se guarda o con
+// el menú Compartir abierto queda tapado. Si no se pudo guardar, ya se avisó eso.
 function descargarComoGeoJSON(geojson, nombre) {
     var jsonStr = JSON.stringify(geojson, null, 2);
-    descargarArchivo(nombre + '_' + Date.now() + '.geojson', jsonStr, 'application/json');
-    alert('No se pudo generar el SHP. Se descargó como GeoJSON.\n\nPara convertir a SHP, usa QGIS: Capa → Importar → Guardar como → Shapefile');
+    return descargarArchivo(nombre + '_' + Date.now() + '.geojson', jsonStr, 'application/json').then(function(guardado) {
+        if (guardado === false) return;
+        alert('No se pudo generar el SHP. Se descargó como GeoJSON.\n\nPara convertir a SHP, usa QGIS: Capa → Importar → Guardar como → Shapefile');
+    });
 }

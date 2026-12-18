@@ -68,7 +68,7 @@ html, body {
 
 #search-box button {
     padding: 6px 12px;
-    background: #3498db;
+    background: #1565C0;
     color: white;
     border: none;
     border-radius: 4px;
@@ -76,7 +76,7 @@ html, body {
 }
 
 #search-box button:hover {
-    background: #2980b9;
+    background: #0D47A1;
 }
 
 /* === COORDENADAS UTM (desktop) === */
@@ -98,10 +98,11 @@ html, body {
     -webkit-appearance: none;
     margin: 0;
 }
+/* Texto negro sobre naranja: el blanco no llega a 4,5:1 de contraste. */
 #btn-ir-coordenada {
     padding: 5px 10px;
     background: #E65100;
-    color: white;
+    color: #000;
     border: none;
     border-radius: 4px;
     font-size: 13px;
@@ -109,7 +110,7 @@ html, body {
     cursor: pointer;
 }
 #btn-ir-coordenada:hover {
-    background: #BF360C;
+    background: #F57C00;
 }
 
 /* Filtros */
@@ -136,12 +137,12 @@ html, body {
 }
 
 #btn-filtrar {
-    background: #27ae60;
+    background: #2E7D32;
     color: white;
 }
 
 #btn-limpiar-filtros {
-    background: #95a5a6;
+    background: #455A64;
     color: white;
 }
 
@@ -305,6 +306,13 @@ html, body {
     text-align: center;
 }
 
+/* Resultado de la búsqueda sobre el mapa (js/search.js lo crea con estilo en línea).
+   Con left: 50% el cuadro se achicaba a la mitad del ancho del mapa; con max-content
+   usa el ancho del texto, hasta el 90% del mapa que le pone search.js. */
+#buscar-estado {
+    width: max-content;
+}
+
 /* Panel Capas Base (topright) — semitransparente, scrollable para N capas */
 .capas-base-panel {
     background: rgba(255, 255, 255, 0.75) !important;
@@ -376,8 +384,22 @@ html, body {
     visibility: visible;
 }
 
+/* Uso de cada punto RADA, debajo de su ícono (jsmapa/index.js). Lleva también la
+   clase hito-label: aparece desde el zoom 15, como los nombres de los hitos. Igual
+   que la etiqueta de antes: letra de 9 px, centrada y en dos líneas si no entra en 70 px. */
+.leaflet-tooltip.hito-label.rada-etiqueta {
+    font-size: 9px;
+    color: #333;
+    width: max-content;
+    max-width: 70px;
+    white-space: normal;
+    overflow-wrap: break-word;
+    text-align: center;
+}
+
 /* ============================================
    CLUSTERS DE MARCADORES
+   Cantidad en texto negro: sobre verde, amarillo y naranja el blanco no se lee.
    ============================================ */
 .marker-cluster {
     background: transparent;
@@ -400,7 +422,7 @@ html, body {
 
 .marker-cluster-small div {
     background: rgba(110, 204, 57, 0.8);
-    color: #fff;
+    color: #000;
 }
 
 .marker-cluster-medium {
@@ -409,7 +431,7 @@ html, body {
 
 .marker-cluster-medium div {
     background: rgba(240, 194, 12, 0.8);
-    color: #fff;
+    color: #000;
 }
 
 .marker-cluster-large {
@@ -418,7 +440,7 @@ html, body {
 
 .marker-cluster-large div {
     background: rgba(241, 128, 23, 0.8);
-    color: #fff;
+    color: #000;
 }
 
 /* ============================================

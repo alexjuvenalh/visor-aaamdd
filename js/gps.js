@@ -125,11 +125,15 @@ function mensajeErrorGPS(err) {
 }
 
 // === AYUDANTES DE PANTALLA ===
+// Colores del botón GPS, con contraste de 4,5:1 o más con su texto: verde #2E7D32
+// listo, naranja #FF9800 con texto negro buscando y azul #1565C0 activo. El texto
+// blanco viene del CSS (color '' quita el negro).
 function restaurarBotonGPS() {
     var btnGps = document.getElementById('btn-gps');
     if (btnGps) {
         btnGps.textContent = '📍 GPS';
-        btnGps.style.background = '#4CAF50';
+        btnGps.style.background = '#2E7D32';
+        btnGps.style.color = '';
     }
 }
 
@@ -238,6 +242,7 @@ function iniciarGPS() {
     if (btnGps) {
         btnGps.textContent = '⏳ Buscando...';
         btnGps.style.background = '#FF9800';
+        btnGps.style.color = '#000';
     }
 
     // Indicador en el mapa
@@ -335,7 +340,8 @@ function iniciarSeguimientoGPS(lat, lng, prec) {
     var btnGps = document.getElementById('btn-gps');
     if (btnGps) {
         btnGps.textContent = '📍 GPS ACTIVO';
-        btnGps.style.background = '#2196F3';
+        btnGps.style.background = '#1565C0';
+        btnGps.style.color = '';
     }
 
     // Agregar botón Mi Ubicación

@@ -69,13 +69,21 @@ function crearUrls() {
 }
 
 // Capacitor de la app: Filesystem.writeFile devuelve la URI del archivo y Share lo comparte.
-function capacitorFalso({ escrituraFalla = null, compartirFalla = null } = {}) {
-    const cap = { escritos: [], compartidos: [] };
+// `eventos` anota en orden rmdir, write y share. Con compartirEspera, el menú Compartir
+// queda abierto hasta cerrarCompartir() (el usuario elige una app o vuelve).
+function capacitorFalso({ escrituraFalla = null, compartirFalla = null, rmdirFalla = null, compartirEspera = false } = {}) {
+    const cap = { escritos: [], compartidos: [], borrados: [], eventos: [], abiertos: [] };
     cap.isNativePlatform = () => true;
     cap.Plugins = {
         Filesystem: {
+            rmdir(opciones) {
+                cap.borrados.push(opciones);
+                cap.eventos.push('rmdir ' + opciones.path);
+                return rmdirFalla ? Promise.reject(rmdirFalla) : Promise.resolve();
+            },
             writeFile(opciones) {
                 cap.escritos.push(opciones);
+                cap.eventos.push('write ' + opciones.path);
                 if (escrituraFalla) return Promise.reject(escrituraFalla);
                 return Promise.resolve({ uri: CACHE_APP + opciones.path });
             },
@@ -83,12 +91,34 @@ function capacitorFalso({ escrituraFalla = null, compartirFalla = null } = {}) {
         Share: {
             share(opciones) {
                 cap.compartidos.push(opciones);
+                cap.eventos.push('share ' + String(opciones.files[0]).slice(CACHE_APP.length));
                 if (compartirFalla) return Promise.reject(compartirFalla);
+                if (compartirEspera) return new Promise((resolver) => { cap.abiertos.push(resolver); });
                 return Promise.resolve({ activityType: '' });
             },
         },
     };
+    cap.cerrarCompartir = () => cap.abiertos.shift()({ activityType: 'com.google.android.gm' });
     return cap;
+}
+
+// window.Datos de js/cargar-datos.js: cargar(nombre) da una Promise con la
+// FeatureCollection, nunca rechaza y llena la global de la capa. Si no consigue la
+// capa, da una colección vacía y no toca la global.
+const GLOBAL_DE = { faja_poligono: 'faja_poligono', faja_hito: 'faja_hito', uso_temporal: 'uso_temporal', rada_fuente: 'rada_por_fuente' };
+
+function datosFalso(s, capas, { falla = false } = {}) {
+    const datos = { pedidos: [] };
+    datos.cargar = (nombre) => {
+        datos.pedidos.push(nombre);
+        return Promise.resolve().then(() => {
+            if (falla) return { type: 'FeatureCollection', features: [] };
+            s[GLOBAL_DE[nombre]] = capas[nombre];
+            return capas[nombre];
+        });
+    };
+    datos.cargado = (nombre) => !falla && s[GLOBAL_DE[nombre]] !== undefined;
+    return datos;
 }
 
 function crearEntorno({ capacitor = null, shpwrite = null, capas = {} } = {}) {
@@ -126,6 +156,11 @@ function poligono(propiedades) {
 }
 
 const FAJA = coleccion([poligono({ nombre_faja_marginal: 'Faja 1', numero_resolucion: 'R-1' })]);
+const HITOS = coleccion([punto(1, -69.1, -12.5, { hito: 'H1' })]);
+const USO = coleccion([poligono({ nombre_o_razon_social: 'Usuario 1', numero_resolucion: 'R-2' })]);
+const RADA = coleccion([punto(1, -69.2, -12.6, { uso: 'MINERO', usuario: 'Ana' })]);
+const AVISO_GEOJSON = 'No se pudo generar el SHP. Se descargó como GeoJSON.\n\n' +
+    'Para convertir a SHP, usa QGIS: Capa → Importar → Guardar como → Shapefile';
 
 // Una sección CDATA termina en el primer "]]>", como en un lector XML.
 const SECCION = /<!\[CDATA\[((?:(?!\]\]>)[\s\S])*)\]\]>/g;
@@ -293,4 +328,142 @@ test('Descargas en la app: cerrar Compartir no es un error; si no se puede guard
     assert.match(e2.alertas[0], /^No se pudo guardar el archivo Faja_Marginal_\d+\.kml\.\nNo space left on device$/);
     assert.equal(sinEspacio.compartidos.length, 0);
     assert.equal(e2.doc.clics.length, 0);
+});
+
+// --- GeoJSON de respaldo del SHP -------------------------------------------------------
+
+test('Descargas web: si no se puede generar el SHP, baja el GeoJSON con el enlace blob y avisa (como antes)', async () => {
+    const e = crearEntorno({ capas: { faja_poligono: FAJA } });
+    e.s.descargarCapaShp('faja');
+    await hasta(() => e.alertas.length > 0);
+    const enlaces = e.doc.clics.filter((el) => el.tagName === 'A');
+    assert.equal(enlaces.length, 1);
+    assert.match(enlaces[0].download, /^PoligonoFajaMarginal_\d+\.geojson$/);
+    const blob = e.urls.blobs.get(enlaces[0].href);
+    assert.equal(blob.type, 'application/json');
+    assert.equal(await blob.text(), JSON.stringify(FAJA, null, 2));
+    assert.deepEqual(e.alertas, [AVISO_GEOJSON]);
+});
+
+test('Descargas en la app: el aviso del GeoJSON sale después de guardar y compartir, no antes', async () => {
+    const cap = capacitorFalso({ compartirEspera: true });
+    const e = crearEntorno({ capacitor: cap, capas: { faja_poligono: FAJA } });
+    e.s.descargarCapaShp('faja');
+    await hasta(() => cap.compartidos.length > 0);
+    await esperar();
+    assert.match(cap.escritos[0].path, /^compartir\/PoligonoFajaMarginal_\d+\.geojson$/);
+    assert.deepEqual(e.alertas, [], 'con el menú Compartir abierto todavía no hay aviso');
+
+    cap.cerrarCompartir();
+    await hasta(() => e.alertas.length > 0);
+    assert.deepEqual(e.alertas, [AVISO_GEOJSON]);
+});
+
+test('Descargas en la app: si el GeoJSON no se pudo guardar, solo se avisa eso', async () => {
+    const cap = capacitorFalso({ escrituraFalla: new Error('No space left on device') });
+    const e = crearEntorno({ capacitor: cap, capas: { faja_poligono: FAJA } });
+    e.s.descargarCapaShp('faja');
+    await hasta(() => e.alertas.length > 0);
+    await esperar();
+    assert.equal(e.alertas.length, 1, e.alertas.join(' | '));
+    assert.match(e.alertas[0], /^No se pudo guardar el archivo PoligonoFajaMarginal_\d+\.geojson\.\nNo space left on device$/);
+    assert.equal(cap.compartidos.length, 0);
+});
+
+// --- Carpeta compartir/ ----------------------------------------------------------------
+
+test('Descargas en la app: antes de cada archivo se vacía compartir/ y los archivos se comparten de a uno', async () => {
+    const cap = capacitorFalso({ compartirEspera: true });
+    const e = crearEntorno({ capacitor: cap, capas: { faja_poligono: FAJA, faja_hito: HITOS } });
+    e.s.descargarCapa('faja');
+    e.s.descargarCapa('hito'); // segundo toque con el menú Compartir del primero todavía abierto
+    await hasta(() => cap.compartidos.length > 0);
+    await esperar();
+    const pasos = () => cap.eventos.map((ev) => ev.replace(/_\d+\./, '_N.'));
+    assert.deepEqual(pasos(), ['rmdir compartir', 'write compartir/Faja_Marginal_N.kml', 'share compartir/Faja_Marginal_N.kml']);
+    assert.deepEqual({ ...cap.borrados[0] }, { path: 'compartir', directory: 'CACHE', recursive: true });
+
+    cap.cerrarCompartir();
+    await hasta(() => cap.compartidos.length > 1);
+    assert.deepEqual(pasos(), [
+        'rmdir compartir', 'write compartir/Faja_Marginal_N.kml', 'share compartir/Faja_Marginal_N.kml',
+        'rmdir compartir', 'write compartir/Hitos_Faja_N.kml', 'share compartir/Hitos_Faja_N.kml',
+    ]);
+    cap.cerrarCompartir();
+    await esperar();
+    assert.deepEqual(e.alertas, []);
+});
+
+test('Descargas en la app: si compartir/ todavía no existe, el archivo igual se guarda y se comparte', async () => {
+    const noExiste = new Error("'rmdir' failed because file at '/data/user/0/pe.ana.visor/cache/compartir' does not exist.");
+    const cap = capacitorFalso({ rmdirFalla: noExiste });
+    const e = crearEntorno({ capacitor: cap, capas: { faja_poligono: FAJA } });
+    e.s.descargarCapa('faja');
+    await hasta(() => cap.compartidos.length > 0);
+    await esperar();
+    assert.equal(cap.borrados.length, 1);
+    assert.equal(cap.escritos.length, 1);
+    assert.equal(cap.compartidos.length, 1);
+    assert.deepEqual(e.alertas, []);
+});
+
+// --- Capas que todavía no se cargaron (window.Datos) ----------------------------------
+
+test('Descargas: una capa que todavía no se cargó se pide a Datos.cargar y después se descarga', async () => {
+    const capas = { faja_poligono: FAJA, faja_hito: HITOS, uso_temporal: USO, rada_fuente: RADA };
+    const casos = [
+        ['descargarCapa', 'faja', 'faja_poligono', /^Faja_Marginal_\d+\.kml$/],
+        ['descargarCapa', 'hito', 'faja_hito', /^Hitos_Faja_\d+\.kml$/],
+        ['descargarCapa', 'uso', 'uso_temporal', /^Uso_Temporal_\d+\.kml$/],
+        ['descargarCapa', 'rada', 'rada_fuente', /^RADA_Fuente_\d+\.kml$/],
+        ['descargarCapaShp', 'faja', 'faja_poligono', /^PoligonoFajaMarginal_\d+\.zip$/],
+        ['descargarCapaShp', 'hito', 'faja_hito', /^HitosFajaMarginal_\d+\.zip$/],
+        ['descargarCapaShp', 'uso', 'uso_temporal', /^AUT_\d+\.zip$/],
+        ['descargarCapaShp', 'rada', 'rada_fuente', /^RADA_\d+\.zip$/],
+    ];
+    for (const [funcion, capa, nombre, archivo] of casos) {
+        const zipeados = [];
+        const zip = new Blob([Uint8Array.from([80, 75, 3, 4])], { type: 'application/zip' });
+        const e = crearEntorno({ shpwrite: { zip: (geojson) => { zipeados.push(geojson); return Promise.resolve(zip); } } });
+        e.s.Datos = datosFalso(e.s, capas);
+        e.s[funcion](capa);
+        await hasta(() => e.doc.clics.length > 0 || e.alertas.length > 0);
+
+        const caso = `${funcion}('${capa}')`;
+        assert.deepEqual(e.s.Datos.pedidos, [nombre], caso);
+        assert.deepEqual(e.alertas, [], caso);
+        const enlaces = e.doc.clics.filter((el) => el.tagName === 'A');
+        assert.equal(enlaces.length, 1, caso);
+        assert.match(enlaces[0].download, archivo, caso);
+        if (funcion === 'descargarCapaShp') {
+            assert.equal(zipeados[0], capas[nombre], caso + ': el SHP sale de la capa cargada');
+        } else {
+            const kml = await e.urls.blobs.get(enlaces[0].href).text();
+            assert.equal(contar(kml, '<Placemark>') > 0, true, caso + ': el KML trae la capa cargada');
+        }
+    }
+});
+
+test('Descargas: si Datos.cargar no consigue la capa, se avisa "No hay datos para descargar" como antes', async () => {
+    for (const funcion of ['descargarCapa', 'descargarCapaShp']) {
+        const e = crearEntorno({ shpwrite: { zip: () => Promise.resolve(new Blob([])) } });
+        e.s.Datos = datosFalso(e.s, {}, { falla: true });
+        e.s[funcion]('uso');
+        await hasta(() => e.alertas.length > 0);
+        assert.deepEqual(e.s.Datos.pedidos, ['uso_temporal'], funcion);
+        assert.deepEqual(e.alertas, ['No hay datos para descargar'], funcion);
+        assert.equal(e.doc.clics.length, 0, funcion);
+    }
+});
+
+test('Descargas: una capa que ya estaba cargada se sigue descargando igual (como antes)', async () => {
+    const e = crearEntorno({ capas: { faja_poligono: FAJA } });
+    e.s.Datos = datosFalso(e.s, { faja_poligono: FAJA });
+    e.s.descargarCapa('faja');
+    await hasta(() => e.doc.clics.length > 0);
+    const enlaces = e.doc.clics.filter((el) => el.tagName === 'A');
+    assert.equal(enlaces.length, 1);
+    assert.match(enlaces[0].download, /^Faja_Marginal_\d+\.kml$/);
+    assert.equal(await e.urls.blobs.get(enlaces[0].href).text(), e.s.geojsonToKML(FAJA, 'Faja_Marginal', 'faja'));
+    assert.deepEqual(e.alertas, []);
 });
