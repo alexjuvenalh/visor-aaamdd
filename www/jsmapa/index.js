@@ -1,25 +1,103 @@
 /**
  * jsmapa/index.js — Mapa principal del Visor AAA Madre de Dios
- * 
- * Inicializa Leaflet, define capas (4 principales + 8 base),
+ *
+ * Inicializa Leaflet, define capas (4 principales + 11 base),
  * conecta checkboxes de ambos paneles, toggle y abrirPDF.
- * 
+ *
+ * El mapa se crea apenas carga la página, sin esperar datos. Cada capa se carga y
+ * se arma la primera vez que se marca su casilla: las principales con
+ * Datos.cargar (js/cargar-datos.js) y las base con su archivo de visor/geojson.
+ *
  * Leyenda: bottomleft. Panel Capas Base: topright (flotante).
- * 
+ *
  * Módulos extraídos: GPS → js/gps.js, Búsqueda → js/search.js,
- * Utilidades → js/util.js
+ * Utilidades → js/util.js, Íconos RADA → js/iconos-rada.js
  *
  * El HTML de popups, íconos RADA y enlaces a PDF se arma con las funciones del
- * final (fuera del IIFE), que se prueban en node: scripts/test/web-seguridad.test.js.
+ * final (fuera del IIFE), que se prueban en node: scripts/test/web-seguridad.test.js
+ * y scripts/test/mapa-visor.test.js.
  */
 
 (function (window) {
     'use strict';
 
+    // Capas principales: casilla del panel, nombre para Datos.cargar y clave de sus
+    // datos en AppState.data.
+    var CAPAS_PRINCIPALES = {
+        faja: { casilla: 'chkFaja',       nombre: 'faja_poligono', varname: 'faja_poligono' },
+        hito: { casilla: 'chkHito',       nombre: 'faja_hito',     varname: 'faja_hito' },
+        uso:  { casilla: 'chkAut',        nombre: 'uso_temporal',  varname: 'uso_temporal' },
+        rada: { casilla: 'chkRadaFuente', nombre: 'rada_fuente',   varname: 'rada_por_fuente' }
+    };
+
+    // Celular, también apaisado: la misma condición que usa css/celular.css.
+    var CONSULTA_CELULAR = '(max-width: 480px), (max-height: 500px) and (pointer: coarse)';
+
+    function esCelular() {
+        if (typeof window.matchMedia === 'function') return window.matchMedia(CONSULTA_CELULAR).matches;
+        return window.innerWidth <= 480;
+    }
+
+    function hayCargadorDeDatos() {
+        return !!(window.Datos && typeof window.Datos.cargar === 'function');
+    }
+
+    // Datos de una capa principal, o null si no cargaron. Con window.Datos, una carga
+    // fallida llega como colección vacía con Datos.cargado() en false: no cuenta como
+    // cargada y la próxima vez se vuelve a pedir. Sin window.Datos (cargador viejo),
+    // los datos que ya dejó en AppState.data.
+    function cargarDatosPrincipales(nombre, varname) {
+        if (!hayCargadorDeDatos()) return Promise.resolve(AppState.data[varname] || null);
+        var Datos = window.Datos;
+        return Promise.resolve()
+            .then(function() { return Datos.cargar(nombre); })
+            .then(function(datos) {
+                var cargo = typeof Datos.cargado === 'function' ? Datos.cargado(nombre) : true;
+                return cargo && datos && datos.features ? datos : null;
+            });
+    }
+
+    // Datos de una capa base: los que ya trajo cargar-datos.js o, si no, su archivo
+    // local. Una sola carga en curso por capa. Falla (rechaza) sin conexión, con una
+    // respuesta HTTP no ok o con un archivo que no es una colección; la próxima vez
+    // se vuelve a pedir.
+    var cargasBase = {};
+
+    function cargarDatosBase(clave) {
+        if (AppState.data[clave]) return Promise.resolve(AppState.data[clave]);
+        if (!cargasBase[clave]) {
+            var url = 'visor/geojson/' + clave + '.json';
+            console.log('🔄 Cargando ' + clave + ' desde ' + url + '...');
+            cargasBase[clave] = fetch(url)
+                .then(function(r) {
+                    if (!r.ok) throw new Error('HTTP ' + r.status + ' en ' + url);
+                    return r.json();
+                })
+                .then(function(datos) {
+                    if (!datos || !Array.isArray(datos.features)) throw new Error(url + ' no es una FeatureCollection');
+                    delete cargasBase[clave];
+                    AppState.data[clave] = datos;
+                    window[clave] = datos;
+                    console.log('✅ ' + clave + ' cargado (' + datos.features.length + ' features)');
+                    return datos;
+                })
+                .catch(function(err) {
+                    delete cargasBase[clave];
+                    console.error('❌ Error cargando ' + clave, err);
+                    throw err;
+                });
+        }
+        return cargasBase[clave];
+    }
+
     function initMap() {
-        if (!AppState.data.faja_poligono || !AppState.data.faja_hito) {
+        // Sin window.Datos (cargador viejo), el mapa espera como antes a que
+        // cargar-datos.js traiga las capas principales: ese cargador vaciaba #map al
+        // terminar. Con window.Datos no espera nada.
+        if (!hayCargadorDeDatos() && (!AppState.data.faja_poligono || !AppState.data.faja_hito)) {
             console.log('⏳ Esperando carga de datos...');
-            window.addEventListener('datos-cargados', function() {
+            window.addEventListener('datos-cargados', function alCargarDatos() {
+                window.removeEventListener('datos-cargados', alCargarDatos);
                 console.log('📦 Datos recibidos, inicializando mapa...');
                 initMap();
             });
@@ -27,6 +105,8 @@
         }
 
         var L = window.L;
+        var capas = {};                       // clave → control de la capa (ver registrarCapa)
+        var actualizarBotonCapasBase = null;  // lo define el panel Capas Base
 
         // Capa base - Google Maps satélite
         var osm = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
@@ -35,17 +115,21 @@
             attribution: 'Google Maps'
         });
 
+        // preferCanvas: las capas vectoriales (polígonos, líneas y los círculos de los
+        // hitos) se dibujan en un canvas, mucho más liviano que miles de SVG.
         var map = L.map('map', {
             center: [-12.5933100, -69.1891300],
             zoom: 8,
-            maxZoom: 20
+            maxZoom: 20,
+            preferCanvas: true
         }).addLayer(osm);
 
         AppState.map = map;
         window.map = map;
 
-        // Los nombres de los hitos se muestran solo de cerca: desde este zoom, el
-        // contenedor del mapa lleva una clase que los hace visibles (ver estilosmapa.css).
+        // Los nombres de los hitos y el uso de RADA se escriben solo de cerca: desde
+        // este zoom, el contenedor del mapa lleva una clase que muestra sus etiquetas
+        // (.hito-label, ver estilosmapa.css).
         var ZOOM_NOMBRES_HITOS = 15;
         function actualizarNombresHitos() {
             map.getContainer().classList.toggle('mostrar-nombres-hitos', map.getZoom() >= ZOOM_NOMBRES_HITOS);
@@ -74,6 +158,22 @@
             cuenca_transfronteriza: { color: '#B22222', weight: 2, fillOpacity: 0.1, dashArray: '8,4' }, // firebrick
             unidad_hidrografica:    { color: '#6B8E23', weight: 2, fillOpacity: 0.15 }  // olive drab
         };
+
+        // Capas base del panel derecho: casilla, clave de sus datos (AppState.data y
+        // visor/geojson/<clave>.json) y cómo se ven en el panel.
+        var CAPAS_BASE = [
+            { id: 'chkBaseAAA',      clave: 'aaa',                    label: 'AAA',              color: '#800000' },
+            { id: 'chkBaseALA',      clave: 'ala',                    label: 'ALA',              color: '#FF8C00' },
+            { id: 'chkBaseDepto',    clave: 'departamento',           label: 'Departamento',     color: '#2E8B57' },
+            { id: 'chkBaseProv',     clave: 'provincia',              label: 'Provincia',        color: '#8B008B' },
+            { id: 'chkBaseDist',     clave: 'distrito',               label: 'Distrito',         color: '#B8860B' },
+            { id: 'chkBaseCarta',    clave: 'carta',                  label: 'Carta IGN',        color: '#A0522D', dash: true },
+            { id: 'chkBaseRioPrin',  clave: 'rio_principal',          label: 'Río Principal',    color: '#1E90FF', line: true },
+            { id: 'chkBaseRio',      clave: 'rio',                    label: 'Ríos',             color: '#48D1CC', line: true },
+            { id: 'chkBaseLaguna',   clave: 'lago_laguna',            label: 'Lagos / Lagunas',  color: '#008B8B', fill: true },
+            { id: 'chkBaseCuencaT',  clave: 'cuenca_transfronteriza', label: 'Cuenca Transf.',   color: '#B22222', fill: true, dash: true },
+            { id: 'chkBaseUniHidro', clave: 'unidad_hidrografica',    label: 'Unidad Hidrog.',   color: '#6B8E23', fill: true }
+        ];
 
         // ============================================
         // MODO OFFLINE — FALLBACK VECTORIAL DEL MAPA BASE
@@ -177,12 +277,11 @@
                 if (AppState.data[item.key]) {
                     addOfflineContextLayer(item);
                 } else {
-                    // Capa aún no cargada: lazy load local. Comparte el cache de
-                    // datos con los checkboxes, pero crea su propia capa.
-                    // quiet=true: sin alert si falla estando offline.
-                    lazyLoadGeoJSON(item.url, item.key, function() {
+                    // Capa aún no cargada: se pide su archivo local. Comparte la carga
+                    // con la casilla, pero crea su propia capa. Sin aviso si falla.
+                    cargarDatosBase(item.key).then(function() {
                         if (offlineState.active) addOfflineContextLayer(item);
-                    }, true);
+                    }, function() {});
                 }
             });
             addOfflineBadge();
@@ -252,32 +351,25 @@
         // ============================================
         // LEYENDA (bottomleft)
         // ============================================
+        // Los íconos RADA van como imagen (js/iconos-rada.js), no como SVG en el HTML.
         var legend = L.control({ position: 'bottomleft' });
         legend.onAdd = function (m) {
             var div = L.DomUtil.create('div', 'info legend');
 
             // === VERSIÓN COMPLETA (desktop) ===
             var full = L.DomUtil.create('div', 'legend-full');
-            full.innerHTML = '<h4>Leyenda</h4>';
-            full.innerHTML += '<div><span style="background:#ff0000;width:12px;height:12px;display:inline-block;margin-right:5px;border-radius:2px;"></span> Faja Marginal</div>';
-            full.innerHTML += '<div><span style="background:#ffff00;width:12px;height:12px;display:inline-block;margin-right:5px;border-radius:50%;"></span> Hitos Faja</div>';
-            full.innerHTML += '<div><span style="background:#0000ff;width:12px;height:12px;display:inline-block;margin-right:5px;border-radius:2px;"></span> Uso Temporal</div>';
-            full.innerHTML += '<div style="margin-top:6px;border-top:1px solid #ccc;padding-top:4px;font-weight:bold;font-size:12px;">RADA Fuente</div>';
-
-            var usosRADA = [
-                'ACUÍCOLA', 'MINERO', 'POBLACIONAL', 'OTROS USOS', 'AGRÍCOLA',
-                'DOMÉSTICO - POBLACIONAL', 'INDUSTRIAL', 'RECREATIVO', 'PECUARIO',
-                'ENERGÉTICO', 'TURÍSTICO'
-            ];
-            usosRADA.forEach(function(uso) {
-                var svgMini = iconosRADA[uso] || '';
-                if (svgMini) {
-                    full.innerHTML += '<div style="display:flex;align-items:center;gap:4px;line-height:1.3;">' +
-                        '<span style="width:14px;height:14px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;">' + svgMini + '</span>' +
-                        '<span style="font-size:11px;">' + uso + '</span>' +
-                        '</div>';
-                }
+            var htmlFull = '<h4>Leyenda</h4>' +
+                '<div><span style="background:#ff0000;width:12px;height:12px;display:inline-block;margin-right:5px;border-radius:2px;"></span> Faja Marginal</div>' +
+                '<div><span style="background:#ffff00;width:12px;height:12px;display:inline-block;margin-right:5px;border-radius:50%;"></span> Hitos Faja</div>' +
+                '<div><span style="background:#0000ff;width:12px;height:12px;display:inline-block;margin-right:5px;border-radius:2px;"></span> Uso Temporal</div>' +
+                '<div style="margin-top:6px;border-top:1px solid #ccc;padding-top:4px;font-weight:bold;font-size:12px;">RADA Fuente</div>';
+            USOS_RADA.forEach(function(uso) {
+                htmlFull += '<div style="display:flex;align-items:center;gap:4px;line-height:1.3;">' +
+                    imagenIconoRada(uso) +
+                    '<span style="font-size:11px;">' + uso + '</span>' +
+                    '</div>';
             });
+            full.innerHTML = htmlFull;
             div.appendChild(full);
 
             // === VERSIÓN COMPACTA (móvil) ===
@@ -299,13 +391,10 @@
             radaMini.style.cssText = 'display:none;position:absolute;bottom:100%;left:0;margin-bottom:4px;background:white;padding:6px 8px;border-radius:4px;box-shadow:0 0 8px rgba(0,0,0,0.2);font-size:11px;max-height:40vh;overflow-y:auto;z-index:1000;';
 
             var radaContent = '';
-            usosRADA.forEach(function(uso) {
-                var svgMini = iconosRADA[uso] || '';
-                if (svgMini) {
-                    radaContent += '<div style="display:flex;align-items:center;gap:4px;line-height:1.5;white-space:nowrap;">' +
-                        '<span style="width:14px;height:14px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;">' + svgMini + '</span>' +
-                        '<span>' + uso + '</span></div>';
-                }
+            USOS_RADA.forEach(function(uso) {
+                radaContent += '<div style="display:flex;align-items:center;gap:4px;line-height:1.5;white-space:nowrap;">' +
+                    imagenIconoRada(uso) +
+                    '<span>' + uso + '</span></div>';
             });
             radaMini.innerHTML = radaContent;
 
@@ -341,31 +430,17 @@
         capasBaseControl.onAdd = function (m) {
             var div = L.DomUtil.create('div', 'info legend capas-base-panel collapsed');
 
-            // Toggle button (visible solo en móvil)
-            var toggleBtn = L.DomUtil.create('div', 'capas-base-toggle');
-            toggleBtn.innerHTML = '🗂️';
-            toggleBtn.title = 'Capas Base';
+            // Botón que abre y cierra el panel (visible solo en celular)
+            var toggleBtn = L.DomUtil.create('button', 'capas-base-toggle');
+            toggleBtn.type = 'button';
+            toggleBtn.setAttribute('aria-label', 'Capas Base');
             div.appendChild(toggleBtn);
 
             // Contenido del panel
             var content = L.DomUtil.create('div', 'capas-base-content');
             content.innerHTML = '<h4>🗂️ Capas Base</h4>';
 
-            var capas = [
-                { id: 'chkBaseAAA',      label: 'AAA',              color: '#800000' },
-                { id: 'chkBaseALA',      label: 'ALA',              color: '#FF8C00' },
-                { id: 'chkBaseDepto',    label: 'Departamento',     color: '#2E8B57' },
-                { id: 'chkBaseProv',     label: 'Provincia',        color: '#8B008B' },
-                { id: 'chkBaseDist',     label: 'Distrito',         color: '#B8860B' },
-                { id: 'chkBaseCarta',    label: 'Carta IGN',        color: '#A0522D', dash: true },
-                { id: 'chkBaseRioPrin',  label: 'Río Principal',    color: '#1E90FF', line: true },
-                { id: 'chkBaseRio',      label: 'Ríos',             color: '#48D1CC', line: true },
-                { id: 'chkBaseLaguna',   label: 'Lagos / Lagunas',  color: '#008B8B', fill: true },
-                { id: 'chkBaseCuencaT',  label: 'Cuenca Transf.',   color: '#B22222', fill: true, dash: true },
-                { id: 'chkBaseUniHidro', label: 'Unidad Hidrog.',   color: '#6B8E23', fill: true }
-            ];
-
-            capas.forEach(function(c) {
+            CAPAS_BASE.forEach(function(c) {
                 var spanStyle = 'background:' + c.color + ';width:14px;height:14px;display:inline-block;margin-right:5px;';
                 if (c.line) {
                     spanStyle += 'border-bottom:3px solid ' + c.color + ';background:transparent;height:0;vertical-align:middle;position:relative;top:-2px;';
@@ -384,32 +459,36 @@
             });
             div.appendChild(content);
 
-            // Toggle lógica
+            // El botón dice si el panel está abierto (aria-expanded y ✕) y, con el
+            // panel cerrado, muestra ⏳ mientras carga alguna capa base.
+            actualizarBotonCapasBase = function() {
+                var abierto = !div.classList.contains('collapsed');
+                toggleBtn.setAttribute('aria-expanded', abierto ? 'true' : 'false');
+                toggleBtn.textContent = abierto ? '✕' : (algunaCapaBaseCargando() ? '⏳' : '🗂️');
+                toggleBtn.title = abierto ? 'Cerrar' : 'Capas Base';
+            };
+
+            function abrirPanel(abrir) {
+                div.classList.toggle('collapsed', !abrir);
+                actualizarBotonCapasBase();
+            }
+            actualizarBotonCapasBase();
+
             toggleBtn.addEventListener('click', function(e) {
                 e.stopPropagation();
-                div.classList.toggle('collapsed');
-                toggleBtn.innerHTML = div.classList.contains('collapsed') ? '🗂️' : '✕';
-                toggleBtn.title = div.classList.contains('collapsed') ? 'Capas Base' : 'Cerrar';
+                abrirPanel(div.classList.contains('collapsed'));
             });
 
-            // Cerrar al tocar el mapa (solo en móvil)
+            // Cerrar al tocar el mapa (solo en celular)
             map.on('click', function() {
-                if (window.innerWidth <= 480 && !div.classList.contains('collapsed')) {
-                    div.classList.add('collapsed');
-                    toggleBtn.innerHTML = '🗂️';
-                    toggleBtn.title = 'Capas Base';
-                }
+                if (esCelular() && !div.classList.contains('collapsed')) abrirPanel(false);
             });
 
-            // Auto-colapsar al marcar un checkbox (solo en móvil)
+            // Auto-colapsar al marcar un checkbox (solo en celular)
             var checkboxes = content.querySelectorAll('input[type="checkbox"]');
             checkboxes.forEach(function(cb) {
                 cb.addEventListener('change', function() {
-                    if (window.innerWidth <= 480) {
-                        div.classList.add('collapsed');
-                        toggleBtn.innerHTML = '🗂️';
-                        toggleBtn.title = 'Capas Base';
-                    }
+                    if (esCelular()) abrirPanel(false);
                 });
             });
 
@@ -422,315 +501,392 @@
         capasBaseControl.addTo(map);
 
         // ============================================
-        // CAPAS PRINCIPALES (existentes)
+        // CASILLAS DE CAPAS: CARGA Y ARMADO AL PRIMER USO
         // ============================================
+        // Ninguna capa se carga ni se arma al iniciar. Al marcar su casilla por
+        // primera vez se piden sus datos, con "⏳ Cargando…" junto a la casilla, y la
+        // capa se arma y se dibuja al llegar, solo si la casilla sigue marcada. Hay a
+        // lo sumo una carga en curso por capa. Si la carga falla, la casilla se
+        // desmarca y el próximo clic vuelve a intentar.
+        //
+        // Hitos y RADA van en un markercluster con chunkedLoading: agrupa los puntos de
+        // a tandas después de agregarse al mapa, y quitarlo a medias lo rompe. Si la
+        // casilla se desmarca mientras agrupa, la capa se quita al terminar.
 
-        function getFajaMarginal() {
-            if (!AppState.layers.faja && AppState.data.faja_poligono) {
-                AppState.layers.faja = L.geoJson(AppState.data.faja_poligono, {
-                    style: fajaStyle,
-                    onEachFeature: popupFajaMarginal
+        function registrarCapa(opciones) {
+            var c = {
+                clave: opciones.clave,
+                estado: opciones.estado,       // clave en AppState.layers
+                base: !!opciones.base,
+                casilla: document.getElementById(opciones.casilla),
+                cargar: opciones.cargar,       // () → Promise de los datos, o de null si fallan
+                armar: opciones.armar,         // (datos, c) → capa de Leaflet
+                capa: null,
+                grupo: null,                   // L.GeoJSON con una capa por entidad
+                agrupada: false,               // va en markercluster
+                carga: null,                   // carga en curso
+                armando: false,                // markercluster agrupando
+                listo: null,
+                finListo: null,
+                aviso: null
+            };
+            capas[c.clave] = c;
+            if (c.casilla) {
+                c.casilla.addEventListener('click', function() {
+                    if (c.casilla.checked) mostrarCapa(c);
+                    else ocultarCapa(c);
                 });
             }
-            return AppState.layers.faja;
+            return c;
         }
 
-        function getHitoFaja() {
-            if (!AppState.layers.hito && AppState.data.faja_hito) {
-                var hito_faja = L.geoJson(AppState.data.faja_hito, {
-                    pointToLayer: function(feature, latlng) {
-                        return L.circleMarker(latlng, pointStyle);
-                    },
-                    onEachFeature: function(feature, layer) {
-                        popupHitoFaja(feature, layer);
-                        // Nombre fijo arriba del punto (campo "hito"); solo se ve de cerca.
-                        var nombre = feature.properties && feature.properties.hito;
-                        if (nombre) {
-                            layer.bindTooltip(sanitize(String(nombre)), {
-                                permanent: true,
-                                direction: 'top',
-                                offset: [0, -7],
-                                className: 'hito-label'
-                            });
+        function casillaMarcada(c) {
+            return !c.casilla || c.casilla.checked;
+        }
+
+        // Dibuja la capa (la carga y la arma si hace falta). La promesa da la capa
+        // cuando está dibujada y lista, o null si no quedó dibujada.
+        function mostrarCapa(c) {
+            if (c.capa) return dibujarCapa(c);
+            if (!c.carga) {
+                c.carga = Promise.resolve()
+                    .then(c.cargar)
+                    .catch(function(err) {
+                        console.error('❌ No se pudo cargar la capa ' + c.clave, err);
+                        return null;
+                    })
+                    .then(function(datos) {
+                        c.carga = null;
+                        avisoDeCarga(c);
+                        if (!datos) {
+                            if (c.casilla) c.casilla.checked = false;  // el próximo clic reintenta
+                        } else if (casillaMarcada(c)) {
+                            armarCapa(c, datos);
                         }
-                    }
-                });
-                var cluster = L.markerClusterGroup({
-                    maxClusterRadius: 50, spiderfyOnMaxZoom: true,
-                    showCoverageOnHover: false, zoomToBoundsOnClick: true
-                });
-                cluster.addLayer(hito_faja);
-                AppState.layers.hito = cluster;
+                    });
+                avisoDeCarga(c);
             }
-            return AppState.layers.hito;
+            return c.carga.then(function() {
+                return c.capa ? dibujarCapa(c) : null;
+            });
         }
 
-        function getAut() {
-            if (!AppState.layers.uso && AppState.data.uso_temporal) {
-                AppState.layers.uso = L.geoJson(AppState.data.uso_temporal, {
-                    style: usoTempStyle,
-                    onEachFeature: popupUsoTemporal
-                });
-            }
-            return AppState.layers.uso;
-        }
-
-        function getRadaFuente() {
-            if (!AppState.layers.rada && AppState.data.rada_por_fuente?.features) {
-                console.log('Creando RADA con', AppState.data.rada_por_fuente.features.length, 'puntos');
-                var rada_fuente = L.geoJson(AppState.data.rada_por_fuente, {
-                    pointToLayer: radaPointToLayer,
-                    onEachFeature: popupRada
-                });
-                var cluster = L.markerClusterGroup({ maxClusterRadius: 50 });
-                cluster.addLayer(rada_fuente);
-                AppState.layers.rada = cluster;
-            }
-            return AppState.layers.rada;
-        }
-
-        // ============================================
-        // CAPAS BASE (nuevas — carga lazy para ríos)
-        // ============================================
-
-        // Helper: carga un GeoJSON bajo demanda (para capas pesadas)
-        // quiet=true: no muestra alert si falla (usado por el fallback offline)
-        function lazyLoadGeoJSON(url, key, callback, quiet) {
-            if (AppState.data[key]) {
-                callback(AppState.data[key]);
+        function armarCapa(c, datos) {
+            try {
+                c.capa = c.armar(datos, c);
+            } catch (err) {
+                console.error('❌ No se pudo armar la capa ' + c.clave, err);
+                c.capa = null;
+                if (c.casilla) c.casilla.checked = false;
                 return;
             }
-            console.log('🔄 Cargando ' + key + ' desde ' + url + '...');
-            fetch(url)
-                .then(function(r) { return r.json(); })
-                .then(function(data) {
-                    AppState.data[key] = data;
-                    window[key] = data;
-                    console.log('✅ ' + key + ' cargado (' + (data.features ? data.features.length : 0) + ' features)');
-                    callback(data);
-                })
-                .catch(function(err) {
-                    console.error('❌ Error cargando ' + key, err);
-                    if (!quiet) alert('No se pudo cargar la capa ' + key);
-                });
+            if (!c.grupo) c.grupo = c.capa;
+            AppState.layers[c.estado] = c.capa;
         }
 
-        function addBaseLayer(key, style, popupFn) {
-            if (AppState.layers['base_' + key]) return;
-            var data = AppState.data[key];
-            if (!data) return;
-            AppState.layers['base_' + key] = L.geoJson(data, {
-                style: style,
-                onEachFeature: popupFn || genericPopup
-            });
-        }
-
-        function getBaseLayer(key, style, popupFn) {
-            if (!AppState.layers['base_' + key]) {
-                if (AppState.data[key]) {
-                    addBaseLayer(key, style, popupFn);
+        function dibujarCapa(c) {
+            if (!casillaMarcada(c)) return Promise.resolve(null);
+            if (!map.hasLayer(c.capa)) {
+                if (c.agrupada) {
+                    c.armando = true;
+                    c.listo = new Promise(function(resolver) { c.finListo = resolver; });
                 }
+                map.addLayer(c.capa);
             }
-            return AppState.layers['base_' + key];
+            var espera = c.armando ? c.listo : Promise.resolve();
+            return espera.then(function() {
+                return map.hasLayer(c.capa) ? c.capa : null;
+            });
         }
 
-        // Capas livianas (eager) — datos ya cargados por cargar-datos.js
-        function getAAA()     { return getBaseLayer('aaa', baseStyles.aaa); }
-        function getALA()     { return getBaseLayer('ala', baseStyles.ala); }
-        function getDepto()   { return getBaseLayer('departamento', baseStyles.departamento); }
-        function getProv()    { return getBaseLayer('provincia', baseStyles.provincia); }
-        function getDist()    { return getBaseLayer('distrito', baseStyles.distrito); }
-        function getCarta()   { return getBaseLayer('carta', baseStyles.carta); }
-        function getLaguna()  { return getBaseLayer('lago_laguna', baseStyles.lago_laguna); }
-        function getCuencaT() { return getBaseLayer('cuenca_transfronteriza', baseStyles.cuenca_transfronteriza); }
-        function getUniHidro(){ return getBaseLayer('unidad_hidrografica', baseStyles.unidad_hidrografica); }
-
-        // Capas pesadas (lazy) — cargan al primer clic del checkbox
-        function getRioPrincipal(cb) {
-            lazyLoadGeoJSON('visor/geojson/rio_principal.json', 'rio_principal', function() {
-                addBaseLayer('rio_principal', baseStyles.rio_principal);
-                if (AppState.layers['base_rio_principal']) {
-                    AppState.layers['base_rio_principal'].addTo(map);
-                }
-            });
-            return AppState.layers['base_rio_principal'];
+        function ocultarCapa(c) {
+            if (c.capa && !c.armando && map.hasLayer(c.capa)) map.removeLayer(c.capa);
         }
 
-        function getRio(cb) {
-            lazyLoadGeoJSON('visor/geojson/rio.json', 'rio', function() {
-                addBaseLayer('rio', baseStyles.rio);
-                if (AppState.layers['base_rio']) {
-                    AppState.layers['base_rio'].addTo(map);
-                }
+        // chunkProgress de markercluster: al terminar la última tanda. markercluster
+        // sigue usando el mapa al volver de esta llamada, así que se termina después.
+        function tandaAgrupada(c, hechos, total) {
+            if (hechos < total) return;
+            Promise.resolve().then(function() {
+                if (!c.armando) return;
+                c.armando = false;
+                if (!casillaMarcada(c) && map.hasLayer(c.capa)) map.removeLayer(c.capa);
+                var fin = c.finListo;
+                c.finListo = null;
+                if (fin) fin();
             });
-            return AppState.layers['base_rio'];
+        }
+
+        function agrupar(c, grupo, opciones) {
+            opciones.chunkedLoading = true;
+            opciones.chunkProgress = function(hechos, total) { tandaAgrupada(c, hechos, total); };
+            var cluster = L.markerClusterGroup(opciones);
+            cluster.addLayer(grupo);
+            c.grupo = grupo;
+            c.agrupada = true;
+            return cluster;
+        }
+
+        // "⏳ Cargando…" junto a la casilla mientras la capa carga.
+        function avisoDeCarga(c) {
+            if (c.carga && !c.aviso && c.casilla && c.casilla.parentNode) {
+                var aviso = document.createElement('span');
+                aviso.className = 'capa-cargando';
+                aviso.setAttribute('role', 'status');
+                aviso.textContent = ' ⏳ Cargando…';
+                aviso.style.cssText = 'margin-left:4px;font-size:11px;font-style:italic;color:#555;white-space:nowrap;';
+                c.casilla.parentNode.appendChild(aviso);
+                c.aviso = aviso;
+            } else if (!c.carga && c.aviso) {
+                if (c.aviso.parentNode) c.aviso.parentNode.removeChild(c.aviso);
+                c.aviso = null;
+            }
+            if (c.base && actualizarBotonCapasBase) actualizarBotonCapasBase();
+        }
+
+        function algunaCapaBaseCargando() {
+            for (var clave in capas) {
+                if (capas[clave].base && capas[clave].carga) return true;
+            }
+            return false;
         }
 
         // ============================================
-        // POPUPS
+        // POPUPS: se arman al abrirse
+        // ============================================
+        // bindPopup recibe una función: Leaflet la llama con la capa de la entidad al
+        // abrir el popup. Así no se arma el HTML de miles de entidades al crear la capa.
+        function popupCon(contenido) {
+            return function(capa) { return contenido(capa.feature.properties); };
+        }
+        var popupFaja = popupCon(contenidoPopupFaja);
+        var popupHito = popupCon(contenidoPopupHito);
+        var popupUso = popupCon(contenidoPopupUso);
+        var popupRada = popupCon(contenidoPopupRada);
+        var popupGenerico = popupCon(contenidoPopupGenerico);
+
+        // ============================================
+        // CAPAS PRINCIPALES
         // ============================================
 
-        function genericPopup(feature, layer) {
-            layer.bindPopup(contenidoPopupGenerico(feature.properties));
-        }
-
-        function popupFajaMarginal(feature, layer) {
-            var p = feature.properties;
-            var content = '';
-            content += '<b>Clase:</b> ' + sanitize(p.clase_resolucion) + '<br/>';
-            content += '<b>Nombre:</b> ' + sanitize(p.nombre_faja_marginal) + '<br/>';
-            content += '<b>Nombre Faja:</b> ' + sanitize(p.nombre_faja) + '<br/>';
-            content += '<b>Resolución:</b> ' + sanitize(p.numero_resolucion) + '<br/>';
-            content += '<b>Fecha:</b> ' + sanitize(p.fecha_resolucion) + '<br/>';
-            content += '<b>CUT:</b> ' + sanitize(p.cut) + '<br/>';
-            content += '<b>AAA:</b> ' + sanitize(p.aaa) + '<br/>';
-            content += '<b>ALA:</b> ' + sanitize(p.ala) + '<br/>';
-            content += '<b>Margen:</b> ' + sanitize(p.margen) + '<br/>';
-            content += '<b>Departamento:</b> ' + sanitize(p.departamento) + '<br/>';
-            content += '<b>Provincia:</b> ' + sanitize(p.provincia) + '<br/>';
-            content += '<b>Distrito:</b> ' + sanitize(p.distrito) + '<br/>';
-            content += '<b>Sector:</b> ' + sanitize(p.sector) + '<br/>';
-            content += '<b>Resumen:</b> ' + sanitize(p.resumen) + '<br/>';
-            content += lineaArchivoAna(p.archivo);
-            layer.bindPopup(content);
-        }
-
-        function popupHitoFaja(feature, layer) {
-            var p = feature.properties;
-            var content = '';
-            content += '<b>Clase:</b> ' + sanitize(p.clase_resolucion) + '<br/>';
-            content += '<b>Hito:</b> ' + sanitize(p.hito) + '<br/>';
-            content += '<b>Resolución:</b> ' + sanitize(p.numero_resolucion) + '<br/>';
-            content += '<b>Fecha:</b> ' + sanitize(p.fecha_resolucion) + '<br/>';
-            content += '<b>CUT:</b> ' + sanitize(p.cut) + '<br/>';
-            content += '<b>AAA:</b> ' + sanitize(p.aaa) + '<br/>';
-            content += '<b>ALA:</b> ' + sanitize(p.ala) + '<br/>';
-            content += '<b>Margen:</b> ' + sanitize(p.margen) + '<br/>';
-            content += '<b>Ancho Faja:</b> ' + sanitize(p.ancho_faja) + '<br/>';
-            content += '<b>Tipo:</b> ' + sanitize(p.tipo) + '<br/>';
-            content += '<b>Fuente:</b> ' + sanitize(p.nombre_fuente) + '<br/>';
-            content += '<b>Este:</b> ' + sanitize(p.este) + '<br/>';
-            content += '<b>Norte:</b> ' + sanitize(p.norte) + '<br/>';
-            content += '<b>Departamento:</b> ' + sanitize(p.departamento) + '<br/>';
-            content += '<b>Provincia:</b> ' + sanitize(p.provincia) + '<br/>';
-            content += '<b>Distrito:</b> ' + sanitize(p.distrito) + '<br/>';
-            content += '<b>Sector:</b> ' + sanitize(p.sector) + '<br/>';
-            content += '<b>Resumen:</b> ' + sanitize(p.resumen) + '<br/>';
-            content += lineaArchivoAna(p.archivo);
-            layer.bindPopup(content);
-        }
-
-        function popupUsoTemporal(feature, layer) {
-            var p = feature.properties;
-            var content = '';
-            content += '<b>Clase:</b> ' + sanitize(p.clase_resolucion) + '<br/>';
-            content += '<b>Usuario:</b> ' + sanitize(p.nombre_o_razon_social) + '<br/>';
-            content += '<b>Documento:</b> ' + sanitize(p.tipo_documento) + ' ' + sanitize(p.numero_documento) + '<br/>';
-            content += '<b>Resolución:</b> ' + sanitize(p.numero_resolucion) + '<br/>';
-            content += '<b>Fecha:</b> ' + sanitize(p.fecha_resolucion) + '<br/>';
-            content += '<b>CUT:</b> ' + sanitize(p.cut) + '<br/>';
-            content += '<b>AAA:</b> ' + sanitize(p.aaa) + '<br/>';
-            content += '<b>ALA:</b> ' + sanitize(p.ala) + '<br/>';
-            content += '<b>Tipo:</b> ' + sanitize(p.tipo_aut) + '<br/>';
-            content += '<b>Área Total:</b> ' + sanitize(p.area_total) + '<br/>';
-            content += '<b>Área Otorgada:</b> ' + sanitize(p.area_otorgada) + '<br/>';
-            content += '<b>Bien Asociado:</b> ' + sanitize(p.bien_asociado) + '<br/>';
-            content += '<b>Período:</b> ' + sanitize(p.periodo_autorizacion) + '<br/>';
-            content += '<b>Fecha Aut:</b> ' + sanitize(p.fecha_autorizacion) + '<br/>';
-            content += '<b>Departamento:</b> ' + sanitize(p.departamento) + '<br/>';
-            content += '<b>Provincia:</b> ' + sanitize(p.provincia) + '<br/>';
-            content += '<b>Distrito:</b> ' + sanitize(p.distrito) + '<br/>';
-            content += '<b>Sector:</b> ' + sanitize(p.sector) + '<br/>';
-            content += '<b>Resumen:</b> ' + sanitize(p.resumen) + '<br/>';
-            content += lineaArchivoAna(p.archivo);
-            layer.bindPopup(content);
-        }
-
-        function radaPointToLayer(feature, latlng) {
-            var html = htmlIconoRada(feature.properties.uso);
-            return L.marker(latlng, {
-                icon: L.divIcon({ className: 'rada-icono', html: html, iconSize: [80, 44], iconAnchor: [40, 14], popupAnchor: [0, -14] })
+        function armarFaja(datos) {
+            return L.geoJson(datos, {
+                style: fajaStyle,
+                onEachFeature: function(feature, layer) { layer.bindPopup(popupFaja); }
             });
         }
 
-        function popupRada(feature, layer) {
-            var p = feature.properties;
-            var content = '<div style="max-width:250px;max-height:200px;overflow:auto;">';
-            var campos = [
-                ['uso', 'Uso'], ['usuario', 'Usuario'], ['documento', 'Documento'],
-                ['resolucion', 'Resolución'], ['fecha', 'Fecha'], ['fuente', 'Fuente'],
-                ['lugar_de_uso', 'Lugar de Uso'], ['volumen', 'Volumen (m³)'],
-                ['area', 'Área (ha)'], ['ala', 'ALA'], ['aaa', 'AAA'],
-                ['departamento', 'Departamento'], ['provincia', 'Provincia'],
-                ['distrito', 'Distrito'], ['cur', 'CUR'], ['zona', 'Zona'],
-                ['este', 'Este'], ['norte', 'Norte'], ['datum', 'DATUM']
-            ];
-            campos.forEach(function(item) {
-                if (p[item[0]] !== null && p[item[0]] !== undefined && p[item[0]] !== '') {
-                    content += '<b>' + item[1] + ':</b> ' + sanitize(String(p[item[0]])) + '<br/>';
+        function armarHitos(datos, c) {
+            var hitos = L.geoJson(datos, {
+                pointToLayer: function(feature, latlng) {
+                    return L.circleMarker(latlng, pointStyle);
+                },
+                onEachFeature: function(feature, layer) {
+                    layer.bindPopup(popupHito);
+                    // Nombre fijo arriba del punto (campo "hito"); solo se ve de cerca.
+                    var nombre = feature.properties && feature.properties.hito;
+                    if (nombre) {
+                        layer.bindTooltip(sanitize(String(nombre)), {
+                            permanent: true,
+                            direction: 'top',
+                            offset: [0, -7],
+                            className: 'hito-label'
+                        });
+                    }
                 }
             });
-            content += lineaArchivoRada(p.archivo);
-            content += '</div>';
-            layer.bindPopup(content);
+            return agrupar(c, hitos, {
+                maxClusterRadius: 50, spiderfyOnMaxZoom: true,
+                showCoverageOnHover: false, zoomToBoundsOnClick: true
+            });
+        }
+
+        function armarUso(datos) {
+            return L.geoJson(datos, {
+                style: usoTempStyle,
+                onEachFeature: function(feature, layer) { layer.bindPopup(popupUso); }
+            });
+        }
+
+        // Cada punto usa el ícono compartido de su uso (js/iconos-rada.js). El uso va
+        // escrito debajo, con la clase de los nombres de los hitos: se ve desde el zoom 15.
+        function armarRada(datos, c) {
+            console.log('Creando RADA con', datos.features.length, 'puntos');
+            var puntos = L.geoJson(datos, {
+                pointToLayer: function(feature, latlng) {
+                    return L.marker(latlng, { icon: iconoRada(feature.properties && feature.properties.uso) });
+                },
+                onEachFeature: function(feature, layer) {
+                    layer.bindPopup(popupRada);
+                    layer.bindTooltip(etiquetaUsoRada(feature.properties && feature.properties.uso), {
+                        permanent: true,
+                        direction: 'bottom',
+                        offset: [0, 9],
+                        className: 'hito-label rada-etiqueta'
+                    });
+                }
+            });
+            return agrupar(c, puntos, { maxClusterRadius: 50 });
+        }
+
+        function registrarPrincipal(clave, armar) {
+            var p = CAPAS_PRINCIPALES[clave];
+            registrarCapa({
+                clave: clave,
+                estado: clave,
+                casilla: p.casilla,
+                cargar: function() { return cargarDatosPrincipales(p.nombre, p.varname); },
+                armar: armar
+            });
+        }
+
+        // ============================================
+        // CAPAS BASE
+        // ============================================
+
+        function registrarBase(b) {
+            registrarCapa({
+                clave: b.clave,
+                estado: 'base_' + b.clave,
+                base: true,
+                casilla: b.id,
+                cargar: function() {
+                    return cargarDatosBase(b.clave).catch(function() {
+                        alert('No se pudo cargar la capa ' + b.label + '. Revisa tu conexión e intenta de nuevo.');
+                        return null;
+                    });
+                },
+                armar: function(datos) {
+                    return L.geoJson(datos, {
+                        style: baseStyles[b.clave],
+                        onEachFeature: function(feature, layer) { layer.bindPopup(popupGenerico); }
+                    });
+                }
+            });
         }
 
         // ============================================
         // CHECKBOX WIRING
         // ============================================
-        function wireCheckbox(id, getter) {
-            var cb = document.getElementById(id);
-            if (!cb) return;
-            cb.addEventListener('click', function() {
-                if (cb.checked) {
-                    var capa = getter();
-                    if (capa) capa.addTo(map);
-                } else {
-                    var capa = getter();
-                    if (capa) map.removeLayer(capa);
+        registrarPrincipal('faja', armarFaja);
+        registrarPrincipal('hito', armarHitos);
+        registrarPrincipal('uso', armarUso);
+        registrarPrincipal('rada', armarRada);
+        CAPAS_BASE.forEach(registrarBase);
+
+        // ============================================
+        // PARA LA BÚSQUEDA (js/search.js)
+        // ============================================
+
+        // Marca la casilla de la capa y la dibuja. La promesa da la capa, o null.
+        function activarCapa(clave) {
+            var c = capas[clave];
+            if (!c) return Promise.resolve(null);
+            if (c.casilla) c.casilla.checked = true;
+            return mostrarCapa(c);
+        }
+
+        // Zoom al que la búsqueda acerca el mapa a un hito: se ve su nombre.
+        var ZOOM_HITO_BUSCADO = 18;
+
+        // Prende la capa, encuadra la entidad `feature` de sus datos y abre su popup.
+        // La promesa da true si la mostró.
+        function mostrarEntidad(clave, feature) {
+            var c = capas[clave];
+            if (!c || !feature) return Promise.resolve(false);
+            return activarCapa(clave).then(function(capa) {
+                var entidad = null;
+                if (capa) {
+                    c.grupo.eachLayer(function(l) {
+                        if (!entidad && l.feature === feature) entidad = l;
+                    });
                 }
+                if (!entidad) return false;
+                if (c.agrupada && entidad.options.icon) {
+                    // Marcador con ícono (RADA): markercluster lo muestra, con zoom o spiderfy.
+                    capa.zoomToShowLayer(entidad, function() { entidad.openPopup(); });
+                    return true;
+                }
+                if (c.agrupada) {
+                    // Círculo (hito): zoomToShowLayer de markercluster 1.1 solo sirve con
+                    // íconos. Se acerca el mapa al punto y se abre su popup ahí, aunque el
+                    // punto siga dentro de un grupo.
+                    var punto = entidad.getLatLng();
+                    map.once('moveend', function() { map.openPopup(entidad.getPopup(), punto); });
+                    map.setView(punto, Math.max(map.getZoom(), ZOOM_HITO_BUSCADO));
+                    return true;
+                }
+                var limites = entidad.getBounds ? entidad.getBounds() : null;
+                if (limites && limites.isValid()) {
+                    map.once('moveend', function() { entidad.openPopup(); });
+                    map.fitBounds(limites, { padding: [50, 50] });
+                } else {
+                    if (entidad.getLatLng) map.setView(entidad.getLatLng(), 15);
+                    entidad.openPopup();
+                }
+                return true;
             });
         }
 
-        // Capas principales
-        wireCheckbox('chkFaja', getFajaMarginal);
-        wireCheckbox('chkHito', getHitoFaja);
-        wireCheckbox('chkAut', getAut);
-        wireCheckbox('chkRadaFuente', getRadaFuente);
+        window.CapasMapa = {
+            activar: activarCapa,
+            mostrarEntidad: mostrarEntidad,
+            // Datos de una capa base para buscar, o null si no cargan (sin aviso).
+            datosBase: function(clave) {
+                return cargarDatosBase(clave).catch(function() { return null; });
+            }
+        };
 
-        // Capas base (panel derecho) — se cablean con delay porque el control
-        // se crea después de initMap(). Usamos MutationObserver o setTimeout.
-        setTimeout(function() {
-            wireCheckbox('chkBaseAAA', getAAA);
-            wireCheckbox('chkBaseALA', getALA);
-            wireCheckbox('chkBaseDepto', getDepto);
-            wireCheckbox('chkBaseProv', getProv);
-            wireCheckbox('chkBaseDist', getDist);
-            wireCheckbox('chkBaseCarta', getCarta);
-            wireCheckbox('chkBaseLaguna', getLaguna);
-            wireCheckbox('chkBaseCuencaT', getCuencaT);
-            wireCheckbox('chkBaseUniHidro', getUniHidro);
-            wireCheckbox('chkBaseRioPrin', getRioPrincipal);
-            wireCheckbox('chkBaseRio', getRio);
-        }, 100);
+        cerrarPanelTrasIrYMedir();
+
+        // "Ir" y "Medir" (js/coordenadas.js y js/medir.js) cierran el panel de controles
+        // para que se vea el mapa. "Ir" lo cierra solo si llegó al punto, es decir si
+        // coordenadas.js agregó su marcador al mapa durante el clic; si mostró un error,
+        // el panel queda abierto para corregir los valores. Los listeners de esos
+        // archivos se registran antes (DOMContentLoaded), así que corren primero.
+        function cerrarPanelTrasIrYMedir() {
+            var capasAgregadas = 0;
+            var antesDelClic = 0;
+            map.on('layeradd', function() { capasAgregadas++; });
+            document.addEventListener('click', function(e) {
+                var objetivo = e.target;
+                if (objetivo && objetivo.closest && objetivo.closest('#btn-ir-coordenada')) antesDelClic = capasAgregadas;
+            }, true);
+            var ir = document.getElementById('btn-ir-coordenada');
+            if (ir) {
+                ir.addEventListener('click', function() {
+                    if (capasAgregadas > antesDelClic) window.cerrarPanelControles();
+                });
+            }
+            var medir = document.getElementById('btn-medir');
+            if (medir) {
+                medir.addEventListener('click', function() { window.cerrarPanelControles(); });
+            }
+        }
 
         console.log('Visor ANA inicializado');
-        console.log('Fajas:', AppState.data.faja_poligono?.features?.length || 0);
-        console.log('AUT:', AppState.data.uso_temporal?.features?.length || 0);
-        if (AppState.data.aaa) console.log('Capas base cargadas:', Object.keys(baseStyles).length);
     }
 
-    // === TOGGLE DE PANEL DE CONTROLES (MÓVIL) ===
+    // === PANEL DE CONTROLES (MÓVIL) ===
+    // En el celular el panel es una ventana sobre el mapa: estas clases lo abren y lo
+    // cierran (css/celular.css); en la computadora no cambian nada. El aria-expanded
+    // del botón lo sincroniza index.html al cambiar las clases.
+    function ponerPanelControles(abierto) {
+        var ctrl = document.getElementById('controls');
+        if (!ctrl) return;
+        ctrl.classList.toggle('controls-expanded', abierto);
+        ctrl.classList.toggle('controls-collapsed', !abierto);
+    }
+
     window.toggleControls = function() {
         var ctrl = document.getElementById('controls');
         if (!ctrl) return;
-        if (ctrl.classList.contains('controls-collapsed')) {
-            ctrl.classList.remove('controls-collapsed');
-            ctrl.classList.add('controls-expanded');
-        } else {
-            ctrl.classList.remove('controls-expanded');
-            ctrl.classList.add('controls-collapsed');
-        }
+        ponerPanelControles(ctrl.classList.contains('controls-collapsed'));
+    };
+
+    // Cierra el panel (Buscar, Ir y Medir lo usan para dejar ver el mapa).
+    window.cerrarPanelControles = function() {
+        ponerPanelControles(false);
     };
 
     // === INICIALIZAR AL CARGAR ===
@@ -787,13 +943,25 @@ function lineaArchivoRada(archivo) {
         ' data-pdf-respaldo="' + sanitize(respaldo) + '" style="color:#0066cc;text-decoration:underline;">📄 Ver PDF</a><br/>';
 }
 
-// HTML del ícono RADA. El uso solo sirve para elegir el ícono; en el texto va escapado.
+// Texto del uso de RADA (en mayúsculas, escapado). Debajo del ícono en el mapa.
+function etiquetaUsoRada(uso) {
+    return sanitize(String(uso || 'OTROS USOS').toUpperCase());
+}
+
+// HTML del ícono RADA con su uso debajo, como lo armaba el visor antes de los íconos
+// compartidos. El uso solo sirve para elegir el ícono; en el texto va escapado.
 function htmlIconoRada(uso) {
     var clave = String(uso || 'OTROS USOS').toUpperCase();
     var svg = iconosRADA[clave] || iconosRADA['OTROS USOS'];
     return '<div style="text-align:center;line-height:1;">' +
         '<div style="width:28px;height:28px;">' + svg + '</div>' +
-        '<div style="font-size:9px;font-weight:bold;color:#333;text-shadow:0 0 2px #fff,0 0 2px #fff;margin-top:1px;max-width:70px;word-wrap:break-word;line-height:1.1;">' + sanitize(clave) + '</div></div>';
+        '<div style="font-size:9px;font-weight:bold;color:#333;text-shadow:0 0 2px #fff,0 0 2px #fff;margin-top:1px;max-width:70px;word-wrap:break-word;line-height:1.1;">' + etiquetaUsoRada(uso) + '</div></div>';
+}
+
+// Ícono RADA chico de la leyenda: la imagen del uso, sin SVG en el HTML.
+function imagenIconoRada(uso) {
+    return '<span style="width:14px;height:14px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;">' +
+        '<img src="' + sanitize(urlIconoRada(uso)) + '" alt="" style="width:14px;height:14px;"></span>';
 }
 
 // Popup de las capas base: un renglón por campo con valor; nombre y valor escapados.
@@ -804,6 +972,102 @@ function contenidoPopupGenerico(p) {
             content += '<b>' + sanitize(key) + ':</b> ' + sanitize(String(p[key])) + '<br/>';
         }
     }
+    return content;
+}
+
+// Popups de las capas principales, a partir de las propiedades de la entidad. El
+// mapa los arma recién al abrirse (bindPopup con función).
+function contenidoPopupFaja(p) {
+    p = p || {};
+    var content = '';
+    content += '<b>Clase:</b> ' + sanitize(p.clase_resolucion) + '<br/>';
+    content += '<b>Nombre:</b> ' + sanitize(p.nombre_faja_marginal) + '<br/>';
+    content += '<b>Nombre Faja:</b> ' + sanitize(p.nombre_faja) + '<br/>';
+    content += '<b>Resolución:</b> ' + sanitize(p.numero_resolucion) + '<br/>';
+    content += '<b>Fecha:</b> ' + sanitize(p.fecha_resolucion) + '<br/>';
+    content += '<b>CUT:</b> ' + sanitize(p.cut) + '<br/>';
+    content += '<b>AAA:</b> ' + sanitize(p.aaa) + '<br/>';
+    content += '<b>ALA:</b> ' + sanitize(p.ala) + '<br/>';
+    content += '<b>Margen:</b> ' + sanitize(p.margen) + '<br/>';
+    content += '<b>Departamento:</b> ' + sanitize(p.departamento) + '<br/>';
+    content += '<b>Provincia:</b> ' + sanitize(p.provincia) + '<br/>';
+    content += '<b>Distrito:</b> ' + sanitize(p.distrito) + '<br/>';
+    content += '<b>Sector:</b> ' + sanitize(p.sector) + '<br/>';
+    content += '<b>Resumen:</b> ' + sanitize(p.resumen) + '<br/>';
+    content += lineaArchivoAna(p.archivo);
+    return content;
+}
+
+function contenidoPopupHito(p) {
+    p = p || {};
+    var content = '';
+    content += '<b>Clase:</b> ' + sanitize(p.clase_resolucion) + '<br/>';
+    content += '<b>Hito:</b> ' + sanitize(p.hito) + '<br/>';
+    content += '<b>Resolución:</b> ' + sanitize(p.numero_resolucion) + '<br/>';
+    content += '<b>Fecha:</b> ' + sanitize(p.fecha_resolucion) + '<br/>';
+    content += '<b>CUT:</b> ' + sanitize(p.cut) + '<br/>';
+    content += '<b>AAA:</b> ' + sanitize(p.aaa) + '<br/>';
+    content += '<b>ALA:</b> ' + sanitize(p.ala) + '<br/>';
+    content += '<b>Margen:</b> ' + sanitize(p.margen) + '<br/>';
+    content += '<b>Ancho Faja:</b> ' + sanitize(p.ancho_faja) + '<br/>';
+    content += '<b>Tipo:</b> ' + sanitize(p.tipo) + '<br/>';
+    content += '<b>Fuente:</b> ' + sanitize(p.nombre_fuente) + '<br/>';
+    content += '<b>Este:</b> ' + sanitize(p.este) + '<br/>';
+    content += '<b>Norte:</b> ' + sanitize(p.norte) + '<br/>';
+    content += '<b>Departamento:</b> ' + sanitize(p.departamento) + '<br/>';
+    content += '<b>Provincia:</b> ' + sanitize(p.provincia) + '<br/>';
+    content += '<b>Distrito:</b> ' + sanitize(p.distrito) + '<br/>';
+    content += '<b>Sector:</b> ' + sanitize(p.sector) + '<br/>';
+    content += '<b>Resumen:</b> ' + sanitize(p.resumen) + '<br/>';
+    content += lineaArchivoAna(p.archivo);
+    return content;
+}
+
+function contenidoPopupUso(p) {
+    p = p || {};
+    var content = '';
+    content += '<b>Clase:</b> ' + sanitize(p.clase_resolucion) + '<br/>';
+    content += '<b>Usuario:</b> ' + sanitize(p.nombre_o_razon_social) + '<br/>';
+    content += '<b>Documento:</b> ' + sanitize(p.tipo_documento) + ' ' + sanitize(p.numero_documento) + '<br/>';
+    content += '<b>Resolución:</b> ' + sanitize(p.numero_resolucion) + '<br/>';
+    content += '<b>Fecha:</b> ' + sanitize(p.fecha_resolucion) + '<br/>';
+    content += '<b>CUT:</b> ' + sanitize(p.cut) + '<br/>';
+    content += '<b>AAA:</b> ' + sanitize(p.aaa) + '<br/>';
+    content += '<b>ALA:</b> ' + sanitize(p.ala) + '<br/>';
+    content += '<b>Tipo:</b> ' + sanitize(p.tipo_aut) + '<br/>';
+    content += '<b>Área Total:</b> ' + sanitize(p.area_total) + '<br/>';
+    content += '<b>Área Otorgada:</b> ' + sanitize(p.area_otorgada) + '<br/>';
+    content += '<b>Bien Asociado:</b> ' + sanitize(p.bien_asociado) + '<br/>';
+    content += '<b>Período:</b> ' + sanitize(p.periodo_autorizacion) + '<br/>';
+    content += '<b>Fecha Aut:</b> ' + sanitize(p.fecha_autorizacion) + '<br/>';
+    content += '<b>Departamento:</b> ' + sanitize(p.departamento) + '<br/>';
+    content += '<b>Provincia:</b> ' + sanitize(p.provincia) + '<br/>';
+    content += '<b>Distrito:</b> ' + sanitize(p.distrito) + '<br/>';
+    content += '<b>Sector:</b> ' + sanitize(p.sector) + '<br/>';
+    content += '<b>Resumen:</b> ' + sanitize(p.resumen) + '<br/>';
+    content += lineaArchivoAna(p.archivo);
+    return content;
+}
+
+function contenidoPopupRada(p) {
+    p = p || {};
+    var content = '<div style="max-width:250px;max-height:200px;overflow:auto;">';
+    var campos = [
+        ['uso', 'Uso'], ['usuario', 'Usuario'], ['documento', 'Documento'],
+        ['resolucion', 'Resolución'], ['fecha', 'Fecha'], ['fuente', 'Fuente'],
+        ['lugar_de_uso', 'Lugar de Uso'], ['volumen', 'Volumen (m³)'],
+        ['area', 'Área (ha)'], ['ala', 'ALA'], ['aaa', 'AAA'],
+        ['departamento', 'Departamento'], ['provincia', 'Provincia'],
+        ['distrito', 'Distrito'], ['cur', 'CUR'], ['zona', 'Zona'],
+        ['este', 'Este'], ['norte', 'Norte'], ['datum', 'DATUM']
+    ];
+    campos.forEach(function(item) {
+        if (p[item[0]] !== null && p[item[0]] !== undefined && p[item[0]] !== '') {
+            content += '<b>' + item[1] + ':</b> ' + sanitize(String(p[item[0]])) + '<br/>';
+        }
+    });
+    content += lineaArchivoRada(p.archivo);
+    content += '</div>';
     return content;
 }
 

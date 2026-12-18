@@ -1,8 +1,18 @@
+/* index.html carga esta hoja antes que las demás: celular.css (al final) gana
+   cuando las reglas empatan, así estos estilos base no pisan el diseño de celular.
+   Colores con contraste de 4,5:1 o más: verde #2E7D32, azul #1565C0, rojo #C62828,
+   gris #455A64 con texto blanco y texto negro sobre naranja. */
+
 /* Estilos para botones de descarga de capas */
 .capa-item { display: flex; align-items: center; gap: 5px; margin: 3px 0; }
 .capa-btns { display: inline-flex; gap: 3px; margin-left: 5px; }
-.btn-descarga { font-size: 12px; padding: 6px 12px; cursor: pointer; background: #607D8B; color: white; border: none; border-radius: 5px; }
-.btn-descarga:hover { background: #455A64; }
+.btn-descarga { font-size: 12px; padding: 6px 12px; cursor: pointer; background: #455A64; color: white; border: none; border-radius: 5px; }
+.btn-descarga:hover { background: #37474F; }
+
+/* "⏳ Cargando…" junto a la casilla de una capa mientras carga (jsmapa/index.js lo
+   crea con estilo en línea). Más oscuro que su #555: sobre el panel semitransparente
+   de Capas Base, encima del mapa, el gris no llega a 4,5:1 de contraste. */
+.capa-cargando { color: #333 !important; }
 
 /* Animación GPS marker */
 @keyframes pulse {
@@ -21,7 +31,7 @@
     font-size: 13px;
     padding: 8px 16px;
     cursor: pointer;
-    background: #4CAF50;
+    background: #2E7D32;
     color: white;
     border: none;
     border-radius: 5px;
@@ -34,7 +44,7 @@
     padding: 8px 14px;
     cursor: pointer;
     background: #FF9800;
-    color: white;
+    color: #000;
     border: none;
     border-radius: 5px;
     margin-left: 5px;
@@ -45,7 +55,7 @@
     font-size: 13px;
     padding: 6px 12px;
     cursor: pointer;
-    background: #f44336;
+    background: #C62828;
     color: white;
     border: none;
     border-radius: 5px;
@@ -58,8 +68,9 @@
     padding: 4px 0;
 }
 
-/* Label Subir archivo */
-#file-input-box label {
+/* Label Subir archivo. Con #controls gana a "#controls label" de tablet.css y
+   computadora.css, que cargan después; celular.css repite este selector. */
+#controls #file-input-box label {
     font-size: 13px;
     font-weight: 600;
     padding: 4px 0;
@@ -87,7 +98,7 @@
 }
 
 .btn-medir {
-    background: #2196F3;
+    background: #1565C0;
     color: white;
     border: none;
     padding: 6px 10px;
@@ -100,12 +111,12 @@
 }
 
 .btn-medir:hover {
-    background: #1976D2;
+    background: #0D47A1;
 }
 
 .medir-tooltip {
-    background: rgba(33, 150, 243, 0.9) !important;
-    border: 2px solid #1565C0 !important;
+    background: rgba(21, 101, 192, 0.9) !important;
+    border: 2px solid #0D47A1 !important;
     color: white !important;
     font-size: 13px !important;
     font-weight: bold !important;
@@ -114,5 +125,5 @@
 }
 
 .medir-tooltip::before {
-    border-top-color: rgba(33, 150, 243, 0.9) !important;
+    border-top-color: rgba(21, 101, 192, 0.9) !important;
 }

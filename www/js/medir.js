@@ -237,6 +237,7 @@
         if (btn) {
             btn.innerHTML = '📏<br>Midiendo...';
             btn.style.background = '#FF9800';
+            btn.style.color = '#000';
         }
 
         console.log('[Medir] Modo medicion activado (clic = punto, clic derecho = terminar)');
@@ -280,7 +281,8 @@
         var btn = document.getElementById('btn-medir');
         if (btn) {
             btn.innerHTML = '📏<br>Medir';
-            btn.style.background = '#2196F3';
+            btn.style.background = '#1565C0';
+            btn.style.color = '';
         }
     }
 

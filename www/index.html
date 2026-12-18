@@ -5,7 +5,7 @@
     <link rel="icon" type="image/png" href="imagenes/favicon.png">
     <meta name="msapplication-TileColor" content="#ffffff">
     <meta name="theme-color" content="#ffffff">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Visor GIS de la Autoridad Nacional del Agua - Madre de Dios">
     <title>Visor AAA Madre de Dios</title>
 
@@ -21,22 +21,23 @@
     <script src="leaflet/shpwrite.js"></script>
     <script src="leaflet/proj4.js"></script>
 
-    <!-- Estilos -->
-    <link rel="stylesheet" href="css/estilosmapa.css?v=7"/>
-    <link rel="stylesheet" href="css/celular.css?v=6"/>
+    <!-- Estilos. estilos.css va primero y celular.css al final: ninguna hoja pisa el
+         diseño de celular, tampoco tablet.css con el celular en horizontal. -->
+    <link rel="stylesheet" href="css/estilos.css?v=7"/>
+    <link rel="stylesheet" href="css/estilosmapa.css?v=8"/>
     <link rel="stylesheet" href="css/tablet.css?v=6" media="screen and (min-width: 768px)"/>
     <link rel="stylesheet" href="css/computadora.css?v=6" media="screen and (min-width: 1200px)"/>
-    <link rel="stylesheet" href="css/estilos.css?v=6"/>
+    <link rel="stylesheet" href="css/celular.css?v=7"/>
 </head>
 
 <body>
     <main class="container">
         <div id="controls" class="controls-collapsed">
-            <!-- Header del panel (siempre visible) -->
-            <div id="controls-header" onclick="toggleControls()">
-                <span id="controls-title"><span id="hamburger-icon">☰</span> <span id="title-text">Controles</span></span>
-                <span id="controls-arrow">▲</span>
-            </div>
+            <!-- Botón del panel: en celular abre y cierra los controles -->
+            <button type="button" id="controls-header" aria-expanded="false" aria-controls="controls-body" aria-label="Controles" onclick="toggleControls()">
+                <span id="controls-title"><span id="hamburger-icon" aria-hidden="true">☰</span> <span id="title-text">Controles</span></span>
+                <span id="controls-arrow" aria-hidden="true">▲</span>
+            </button>
 
             <!-- Contenido del panel (colapsable) -->
             <div id="controls-body">
@@ -70,28 +71,28 @@
                 </div>
 
                 <div id="search-box">
-                    <input type="text" id="buscar-input" placeholder="Buscar por resolución, CUT, nombre...">
-                    <button id="btn-buscar">🔍</button>
+                    <input type="text" id="buscar-input" placeholder="Buscar por resolución, CUT, nombre..." aria-label="Buscar por resolución, CUT o nombre">
+                    <button id="btn-buscar" aria-label="Buscar">🔍</button>
                 </div>
 
                 <div class="section-title">Coordenadas UTM 19S</div>
                 <div id="coords-box" class="mobile-row">
-                    <input type="number" id="coord-x" placeholder="Este (X)" step="any" inputmode="decimal">
-                    <input type="number" id="coord-y" placeholder="Norte (Y)" step="any" inputmode="decimal">
+                    <input type="number" id="coord-x" placeholder="Este (X)" step="any" inputmode="decimal" aria-label="Coordenada Este (X), UTM 19S">
+                    <input type="number" id="coord-y" placeholder="Norte (Y)" step="any" inputmode="decimal" aria-label="Coordenada Norte (Y), UTM 19S">
                     <button id="btn-ir-coordenada" title="Ir a coordenadas">🎯 Ir</button>
                 </div>
 
                 <div class="section-title">Medicion</div>
                 <div id="medir-box" class="mobile-row">
                     <button id="btn-medir" class="btn-medir" title="Clic en mapa = punto | Clic derecho = terminar">📏<br>Medir</button>
-                    <button id="btn-limpiar-medir" class="btn-danger" title="Limpiar medicion">🗑️</button>
+                    <button id="btn-limpiar-medir" class="btn-danger" title="Limpiar medicion" aria-label="Limpiar medición">🗑️</button>
                 </div>
 
                 <div class="section-title">Archivos</div>
                 <div id="file-input-box" class="mobile-row">
                     <label for="file-kml">Subir archivo:</label>
                     <input type="file" id="file-kml" accept=".kml,.kmz,.gpx,.geojson,.json">
-                    <button id="btn-limpiar-kml" class="btn-danger" title="Limpiar KML">🗑️</button>
+                    <button id="btn-limpiar-kml" class="btn-danger" title="Limpiar KML" aria-label="Limpiar archivo subido">🗑️</button>
                 </div>
 
                 <div class="section-title">GPS</div>
@@ -102,6 +103,21 @@
             </div>
         </div>
 
+        <!-- aria-expanded del botón sigue al panel: toggleControls (jsmapa/index.js) y
+             cualquier script que abra o cierre el panel solo cambian sus clases. -->
+        <script>
+            (function () {
+                var panel = document.getElementById('controls');
+                var boton = document.getElementById('controls-header');
+                if (!panel || !boton || typeof MutationObserver !== 'function') return;
+                function sincronizar() {
+                    boton.setAttribute('aria-expanded', panel.classList.contains('controls-expanded') ? 'true' : 'false');
+                }
+                new MutationObserver(sincronizar).observe(panel, { attributes: true, attributeFilter: ['class'] });
+                sincronizar();
+            })();
+        </script>
+
         <div id="map"></div>
 
         <!-- === SCRIPTS (orden importa) === -->
@@ -110,7 +126,7 @@
         <script src="js/util.js?v=2"></script>
 
         <!-- 2. Cargador dinámico de datos (GitHub → local fallback) -->
-        <script src="js/cargar-datos.js?v=4"></script>
+        <script src="js/cargar-datos.js?v=5"></script>
 
         </main>
 
@@ -118,19 +134,19 @@
     <script src="leaflet/togeojson.js"></script>
 
     <!-- 4. Iconos RADA (SVG inline) -->
-    <script src="js/iconos-rada.js"></script>
+    <script src="js/iconos-rada.js?v=1"></script>
 
     <!-- 5. Módulos de funcionalidad -->
-    <script src="js/gps.js?v=2"></script>
-    <script src="js/search.js?v=1"></script>
+    <script src="js/gps.js?v=3"></script>
+    <script src="js/search.js?v=2"></script>
 
     <!-- 6. Mapa principal (init, capas, checkboxes, toggle, abrirPDF) -->
-    <script src="jsmapa/index.js?v=4"></script>
+    <script src="jsmapa/index.js?v=5"></script>
 
     <!-- 7. Funcionalidades complementarias -->
-    <script src="js/descargas.js?v=1"></script>
+    <script src="js/descargas.js?v=2"></script>
     <script src="js/archivos.js?v=3"></script>
     <script src="js/coordenadas.js"></script>
-    <script src="js/medir.js?v=1"></script>
+    <script src="js/medir.js?v=2"></script>
 </body>
 </html>
