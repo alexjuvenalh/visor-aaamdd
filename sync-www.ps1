@@ -13,6 +13,8 @@ Write-Host "==============================" -ForegroundColor DarkGray
 $files = @(
     "index.html",
     "instalar.html",
+    "manifest.webmanifest",
+    "sw.js",
     "css\estilosmapa.css",
     "css\estilos.css",
     "css\celular.css",
@@ -27,6 +29,7 @@ $files = @(
     "js\archivos.js",
     "js\coordenadas.js",
     "js\medir.js",
+    "js\pwa.js",
     "jsmapa\index.js",
     "leaflet\leaflet.js",
     "leaflet\leaflet.css",
@@ -38,6 +41,10 @@ $files = @(
     "leaflet\proj4.js",
     "leaflet\togeojson.js",
     "imagenes\favicon.png",
+    "imagenes\apple-touch-icon.png",
+    "imagenes\icono-192.png",
+    "imagenes\icono-512.png",
+    "imagenes\icono-maskable-512.png",
     "imagenes\qr-apk.png"
 )
 

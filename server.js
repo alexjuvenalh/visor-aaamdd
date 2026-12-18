@@ -9,7 +9,9 @@ const host = '127.0.0.1';
 
 // Solo se publican los archivos del visor. El resto del repositorio (android/,
 // scripts/, .git, node_modules, aaamdd/, odd/, www/, ...) responde 404.
-const ARCHIVOS_PUBLICOS = ['/', '/index.html', '/instalar.html'];
+// manifest.webmanifest y sw.js son de la web instalable (PWA).
+const ARCHIVOS_PUBLICOS = ['/', '/index.html', '/instalar.html', '/manifest.webmanifest', '/sw.js'];
+const SERVICE_WORKER = path.join(__dirname, 'sw.js');
 const CARPETAS_PUBLICAS = ['css', 'js', 'jsmapa', 'leaflet', 'visor', 'imagenes', 'SVG', 'apk'];
 // Llaves (.keystore, .jks) y archivos .properties nunca se sirven, aunque estén en una carpeta pública.
 const ARCHIVOS_PRIVADOS = /\.(keystore|jks|properties)$/i;
@@ -40,6 +42,15 @@ const cacheOpts = {
         // GeoJSON: cache más agresivo (cambian poco)
         if (filePath.endsWith('.json')) {
             res.setHeader('Cache-Control', 'public, max-age=3600');
+        }
+        // Manifiesto de la PWA con su tipo propio.
+        if (filePath.endsWith('.webmanifest')) {
+            res.setHeader('Content-Type', 'application/manifest+json; charset=UTF-8');
+        }
+        // El service worker, sin caché: el navegador siempre ve si hay uno nuevo.
+        if (filePath.toLowerCase() === SERVICE_WORKER.toLowerCase()) {
+            res.setHeader('Content-Type', 'text/javascript; charset=UTF-8');
+            res.setHeader('Cache-Control', 'no-cache');
         }
     }
 };

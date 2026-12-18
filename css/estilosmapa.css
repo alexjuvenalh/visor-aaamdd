@@ -161,6 +161,10 @@ html, body {
     transition: right 0.3s ease;
     display: flex;
     flex-direction: column;
+    /* En la app instalada, lejos del notch y de la barra de inicio (0 en el navegador). */
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 #info-panel.open {
@@ -473,4 +477,44 @@ html, body {
 /* RADA mini-leyenda (popup al tocar ℹ️ en móvil) */
 .rada-mini-leyenda {
     display: none;
+}
+
+/* ============================================
+   ÁREAS SEGURAS (app instalada en iPhone y iPad)
+   Con viewport-fit=cover (index.html) el mapa llega a los bordes de la pantalla.
+   env(safe-area-inset-*) mide lo que tapan el notch, la barra de estado y la barra
+   de inicio; en el navegador y en la computadora vale 0 y nada cambia.
+   ============================================ */
+
+/* Franja del color de la app detrás de la hora y la batería: en la app instalada la
+   barra de estado es transparente (apple-mobile-web-app-status-bar-style). */
+body::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: env(safe-area-inset-top, 0px);
+    background: #10303A;
+    z-index: 1100;
+    pointer-events: none;
+}
+
+/* Esquinas de Leaflet: zoom, Capas Base y leyenda. */
+.leaflet-top {
+    top: env(safe-area-inset-top, 0px);
+}
+.leaflet-bottom {
+    bottom: env(safe-area-inset-bottom, 0px);
+}
+.leaflet-left {
+    left: env(safe-area-inset-left, 0px);
+}
+.leaflet-right {
+    right: env(safe-area-inset-right, 0px);
+}
+
+/* Aviso "Reintentar" de js/cargar-datos.js: fijo arriba, con top: 10px en línea. */
+#aviso-carga-datos {
+    top: calc(10px + env(safe-area-inset-top, 0px)) !important;
 }

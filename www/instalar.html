@@ -173,6 +173,10 @@
         <h1>📱 Visor Hídrico MDD</h1>
         <p class="subtitle">App Android del visor de datos hídricos de Madre de Dios</p>
 
+        <p style="font-size:13px; color:#555; margin-bottom:20px;">
+            🍎 ¿Tenés iPhone o iPad? No necesitás la APK: seguí los pasos de "iPhone / iPad" más abajo.
+        </p>
+
         <p class="aviso-no-oficial">
             ℹ️ Proyecto personal de apoyo. No es una aplicación oficial de la Autoridad Nacional del Agua (ANA)
             ni de ninguna entidad del Estado. Los datos provienen de información pública de la ANA.
@@ -273,6 +277,61 @@
                 <strong>📡 Servidor local (misma red WiFi)</strong><br>
                 En la PC ejecutá: <code style="background:#eee;padding:2px 6px;border-radius:3px;font-size:12px;">npx http-server android/app/build/outputs/apk/release/</code><br>
                 y accedé desde el celular a la IP que muestra
+            </div>
+        </div>
+
+        <!-- iPhone y iPad: web instalable (PWA), sin APK -->
+        <div class="otros-metodos" id="iphone">
+            <h3>🍎 iPhone / iPad</h3>
+            <p style="font-size:13px; color:#555; margin-bottom:12px; text-align:left;">
+                En iPhone y iPad el visor se instala como app web, gratis y sin APK:
+            </p>
+            <div class="steps">
+                <div class="step">
+                    <span class="step-num">1</span>
+                    <div class="step-content">
+                        <strong>Abrí visoraaamdd.digital en Safari</strong><br>
+                        Escribí la dirección en Safari, el navegador del iPhone y del iPad
+                    </div>
+                </div>
+                <div class="step">
+                    <span class="step-num">2</span>
+                    <div class="step-content">
+                        <strong>Tocá el botón Compartir</strong><br>
+                        Es el cuadrado con una flecha hacia arriba (en las versiones nuevas de iOS, primero tocá el botón ⋯)
+                    </div>
+                </div>
+                <div class="step">
+                    <span class="step-num">3</span>
+                    <div class="step-content">
+                        <strong>Elegí "Agregar a pantalla de inicio"</strong><br>
+                        Si no lo ves, deslizá la lista hacia arriba
+                    </div>
+                </div>
+                <div class="step">
+                    <span class="step-num">4</span>
+                    <div class="step-content">
+                        <strong>Tocá "Agregar"</strong><br>
+                        El visor queda en la pantalla de inicio como "Visor Hídrico" y se abre como una app
+                    </div>
+                </div>
+            </div>
+            <div class="metodo">
+                🌐 Desde iOS 16.4 también podés instalarlo desde otros navegadores, como Chrome o Edge, con su botón Compartir.
+            </div>
+            <div class="metodo">
+                📴 Funciona sin conexión con las capas que ya abriste: abrilas una vez con internet y después se ven sin señal.
+                El mapa satelital de fondo necesita internet.
+            </div>
+        </div>
+
+        <!-- Android: también se puede instalar la web desde Chrome, sin la APK -->
+        <div class="otros-metodos" id="android-chrome">
+            <h3>🤖 Android sin APK</h3>
+            <div class="metodo">
+                En Android también podés instalar el visor desde Chrome, como alternativa a la APK:
+                abrí <strong>visoraaamdd.digital</strong>, tocá el menú <strong>⋮</strong> y elegí
+                <strong>"Instalar app"</strong> (en algunos celulares dice "Agregar a la pantalla principal").
             </div>
         </div>
 

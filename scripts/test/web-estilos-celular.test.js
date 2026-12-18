@@ -248,10 +248,75 @@ test('en el celular, también acostado, la lista de Capas Base se desplaza y ter
     // max-height: none; por eso el límite va en la lista y no en el panel.
     const lista = declaracionesDe(reglasCelular(), '.capas-base-panel:not(.collapsed) .capas-base-content');
     assert.equal(lista['overflow-y'], 'auto');
-    assert.equal(sinEspacios(lista['max-height'] || ''), 'calc(100vh-116px)', '10 px de margen arriba, 16 de relleno y 90 para el botón ☰');
+    // En la app instalada, el panel baja y el botón ☰ sube lo que ocupan el notch y la barra de inicio.
+    assert.equal(
+        sinEspacios(lista['max-height'] || ''),
+        'calc(100vh-116px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))',
+        '10 px de margen arriba, 16 de relleno, 90 para el botón ☰ y las áreas seguras',
+    );
     // El título queda fijo arriba al desplazar: con fondo opaco, las filas no se ven a través.
     const titulo = color(declaracionesDe(reglasCelular(), '.capas-base-panel:not(.collapsed) h4').background);
     assert.ok(titulo && titulo[3] === 1, 'el título fijo de Capas Base necesita fondo opaco');
+});
+
+test('en la app instalada en el celular, el botón ☰, el panel y el resultado de la búsqueda esquivan el notch y la barra de inicio', () => {
+    const celular = reglasCelular();
+    const valor = (selector, propiedad) => sinEspacios(declaracionesDe(celular, selector)[propiedad] || '');
+    assert.deepEqual(
+        [
+            ['#controls.controls-collapsed', 'bottom'],
+            ['#controls.controls-collapsed', 'right'],
+            ['#controls.controls-expanded', 'top'],
+            ['#controls.controls-expanded', 'bottom'],
+            ['#buscar-estado', 'bottom'],
+        ].map(([selector, propiedad]) => [selector, propiedad, valor(selector, propiedad)]),
+        [
+            ['#controls.controls-collapsed', 'bottom', 'calc(24px+env(safe-area-inset-bottom,0px))'],
+            ['#controls.controls-collapsed', 'right', 'calc(16px+env(safe-area-inset-right,0px))'],
+            ['#controls.controls-expanded', 'top', 'calc(5vh+env(safe-area-inset-top,0px))'],
+            ['#controls.controls-expanded', 'bottom', 'calc(5vh+env(safe-area-inset-bottom,0px))'],
+            ['#buscar-estado', 'bottom', 'calc(90px+env(safe-area-inset-bottom,0px))'],
+        ],
+    );
+    assert.equal(declaracionesDe(celular, '#buscar-estado')['bottom!'], true, 'con !important: js/search.js pone bottom: 90px en línea');
+});
+
+test('en cualquier pantalla, los controles de Leaflet, el aviso de carga y el panel lateral respetan el área segura', () => {
+    const general = reglas(leer('css/estilosmapa.css')).filter((r) => r.media === null);
+    const valor = (selector, propiedad) => sinEspacios(declaracionesDe(general, selector)[propiedad] || '');
+    // Las esquinas de Leaflet (zoom, Capas Base, leyenda): también en el iPad, que no usa celular.css.
+    assert.deepEqual(
+        [['.leaflet-top', 'top'], ['.leaflet-bottom', 'bottom'], ['.leaflet-left', 'left'], ['.leaflet-right', 'right']]
+            .map(([selector, lado]) => valor(selector, lado)),
+        ['top', 'bottom', 'left', 'right'].map((lado) => `env(safe-area-inset-${lado},0px)`),
+    );
+    // El aviso "Reintentar" de js/cargar-datos.js es fijo, con top: 10px en línea.
+    assert.equal(valor('#aviso-carga-datos', 'top'), 'calc(10px+env(safe-area-inset-top,0px))');
+    assert.equal(declaracionesDe(general, '#aviso-carga-datos')['top!'], true, 'con !important: gana al estilo en línea');
+    // El panel lateral fijo (#info-panel) deja lugar arriba, a la derecha y abajo.
+    assert.deepEqual(
+        ['padding-top', 'padding-right', 'padding-bottom'].map((p) => valor('#info-panel', p)),
+        ['top', 'right', 'bottom'].map((lado) => `env(safe-area-inset-${lado},0px)`),
+    );
+});
+
+test('con la barra de estado transparente de la app en el iPhone, una franja del color de la app queda detrás de la hora', () => {
+    const general = reglas(leer('css/estilosmapa.css')).filter((r) => r.media === null);
+    const franja = declaracionesDe(general, 'body::before');
+    assert.deepEqual(
+        ['position', 'top', 'left', 'right', 'height', 'background', 'pointer-events'].map((p) => [p, sinEspacios(franja[p] || '')]),
+        [
+            ['position', 'fixed'],
+            ['top', '0'],
+            ['left', '0'],
+            ['right', '0'],
+            // Mide 0 fuera de la app instalada (en el navegador no hay nada detrás de la barra).
+            ['height', 'env(safe-area-inset-top,0px)'],
+            ['background', '#10303A'],
+            ['pointer-events', 'none'],
+        ],
+    );
+    assert.ok(Number(franja['z-index']) > 1000, 'arriba del mapa y de los controles (z-index 1000)');
 });
 
 test('el resultado de la búsqueda (#buscar-estado) usa el ancho que necesita y en el celular se lee a 14 px', () => {

@@ -55,6 +55,68 @@ test('los enlaces que abren otra pestaña llevan rel="noopener noreferrer"', () 
     assert.deepEqual(sinRel, []);
 });
 
+// Lo que hay adentro del <div id="..."> de `html`, contando los <div> anidados.
+function adentroDelDiv(html, id) {
+    const apertura = new RegExp(`<div\\b[^>]*\\sid="${id}"[^>]*>`).exec(html);
+    assert.ok(apertura, `falta <div id="${id}">`);
+    const inicio = apertura.index + apertura[0].length;
+    const divs = /<\/?div\b[^>]*>/g;
+    divs.lastIndex = inicio;
+    let abiertos = 1;
+    for (let m = divs.exec(html); m; m = divs.exec(html)) {
+        abiertos += m[0].startsWith('</') ? -1 : 1;
+        if (abiertos === 0) return html.slice(inicio, m.index);
+    }
+    return assert.fail(`<div id="${id}"> no se cierra`);
+}
+
+// Texto de un pedazo de HTML, sin etiquetas y con los espacios juntados.
+function texto(html) {
+    return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+test('instalar.html explica cómo instalar el visor en iPhone y iPad desde Safari, y que funciona sin conexión', () => {
+    const seccion = texto(adentroDelDiv(leer('instalar.html'), 'iphone'));
+    for (const parte of [
+        'iPhone / iPad',
+        'visoraaamdd.digital',
+        'Safari',
+        'Compartir',
+        '"Agregar a pantalla de inicio"',
+        '"Agregar"',
+        'iOS 16.4',
+        'otros navegadores',
+        'sin conexión',
+        'capas que ya abriste',
+    ]) {
+        assert.ok(seccion.includes(parte), `falta ${parte} en: ${seccion}`);
+    }
+    // Los pasos en orden: Safari, Compartir, "Agregar a pantalla de inicio" y "Agregar".
+    const pasos = ['Safari', 'Compartir', '"Agregar a pantalla de inicio"', '"Agregar"'].map((p) => seccion.indexOf(p));
+    assert.deepEqual(pasos, [...pasos].sort((a, b) => a - b), seccion);
+});
+
+test('instalar.html ofrece instalar desde Chrome en Android ("Instalar app") como alternativa a la APK', () => {
+    const seccion = texto(adentroDelDiv(leer('instalar.html'), 'android-chrome'));
+    for (const parte of ['Android', 'Chrome', 'visoraaamdd.digital', '"Instalar app"', 'APK']) {
+        assert.ok(seccion.includes(parte), `falta ${parte} en: ${seccion}`);
+    }
+});
+
+test('instalar.html sigue mostrando la APK: la misma versión en la insignia, el botón y el pie, y sus dos huellas SHA-256', () => {
+    const html = leer('instalar.html');
+    const version = (patron) => (patron.exec(html) || [])[1];
+    const insignia = version(/APK Firmado - (v\d+\.\d+\.\d+)/);
+    assert.ok(insignia, 'falta la versión en la insignia');
+    assert.deepEqual(
+        [version(/Descargar APK (v\d+\.\d+\.\d+)/), version(/Madre de Dios (v\d+\.\d+\.\d+)/)],
+        [insignia, insignia],
+    );
+    for (const id of ['sha256-apk', 'huella-certificado']) {
+        assert.match(version(new RegExp(`<code id="${id}">([^<]*)</code>`)) || '', /^[0-9a-f]{64}$/, id);
+    }
+});
+
 test('los enlaces de descarga de la APK siguen siendo los mismos', () => {
     const descargas = enlaces(leer('instalar.html')).map((a) => [atributo(a, 'href'), atributo(a, 'target')]);
     assert.deepEqual(descargas, [

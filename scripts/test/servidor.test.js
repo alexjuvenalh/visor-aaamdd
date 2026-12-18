@@ -155,6 +155,26 @@ test('sirve index.html', async () => {
     assert.match(r.cabeceras['content-type'], /^text\/html/);
 });
 
+test('sirve el manifiesto de la web instalable como application/manifest+json', async () => {
+    const r = await pedir('/manifest.webmanifest');
+    assert.equal(r.estado, 200);
+    assert.match(r.cabeceras['content-type'], /^application\/manifest\+json(;|$)/);
+});
+
+test('sirve sw.js como text/javascript y sin caché: el navegador siempre revisa el service worker nuevo', async () => {
+    const r = await pedir('/sw.js');
+    assert.equal(r.estado, 200);
+    assert.match(r.cabeceras['content-type'], /^text\/javascript(;|$)/);
+    assert.equal(r.cabeceras['cache-control'], 'no-cache');
+});
+
+test('los demás .js siguen con su tipo y su caché de 1 hora', async () => {
+    const r = await pedir('/js/util.js');
+    assert.equal(r.estado, 200);
+    assert.match(r.cabeceras['content-type'], /^application\/javascript(;|$)/);
+    assert.equal(r.cabeceras['cache-control'], CACHE_ARCHIVOS);
+});
+
 test('escucha solo en 127.0.0.1', async () => {
     assert.deepEqual(anuncio, { direccion: '127.0.0.1', puerto });
     // Desde las otras interfaces de la máquina no se puede conectar.

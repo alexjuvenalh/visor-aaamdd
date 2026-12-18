@@ -44,7 +44,9 @@ test('el visor deja hacer zoom con los dedos: el viewport no tiene user-scalable
     const contenido = atributo(meta[0], 'content');
     assert.doesNotMatch(contenido, /user-scalable/i);
     assert.doesNotMatch(contenido, /maximum-scale/i);
-    assert.equal(contenido.replace(/\s+/g, ''), 'width=device-width,initial-scale=1.0');
+    // viewport-fit=cover: en la app instalada el mapa llega a los bordes; el CSS aparta los
+    // controles del notch y de la barra de inicio con env(safe-area-inset-*).
+    assert.equal(contenido.replace(/\s+/g, ''), 'width=device-width,initial-scale=1.0,viewport-fit=cover');
 });
 
 test('el buscador, las coordenadas X/Y y los botones de un solo emoji tienen nombre para lectores de pantalla', () => {

@@ -4,10 +4,21 @@
     <meta charset="UTF-8">
     <link rel="icon" type="image/png" href="imagenes/favicon.png">
     <meta name="msapplication-TileColor" content="#ffffff">
-    <meta name="theme-color" content="#ffffff">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#10303A">
+    <!-- viewport-fit=cover: en la app instalada el mapa llega a los bordes y el CSS aparta los
+         controles del notch y de la barra de inicio (env(safe-area-inset-*)). Se puede hacer zoom. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="description" content="Visor Hídrico MDD: mapa de fajas marginales, hitos, usos temporales y fuentes RADA de Madre de Dios. Proyecto personal de apoyo, no oficial.">
     <title>Visor Hídrico MDD</title>
+
+    <!-- Web instalable (PWA) en iPhone, iPad y Android: manifiesto, ícono y app a pantalla
+         completa. La barra de estado transparente se tiñe con el color de la app (css/estilosmapa.css). -->
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="apple-touch-icon" href="imagenes/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Visor Hídrico">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
     <!-- Leaflet (local) -->
     <link rel="stylesheet" href="leaflet/leaflet.css">
@@ -24,10 +35,10 @@
     <!-- Estilos. estilos.css va primero y celular.css al final: ninguna hoja pisa el
          diseño de celular, tampoco tablet.css con el celular en horizontal. -->
     <link rel="stylesheet" href="css/estilos.css?v=8"/>
-    <link rel="stylesheet" href="css/estilosmapa.css?v=8"/>
+    <link rel="stylesheet" href="css/estilosmapa.css?v=9"/>
     <link rel="stylesheet" href="css/tablet.css?v=6" media="screen and (min-width: 768px)"/>
     <link rel="stylesheet" href="css/computadora.css?v=6" media="screen and (min-width: 1200px)"/>
-    <link rel="stylesheet" href="css/celular.css?v=8"/>
+    <link rel="stylesheet" href="css/celular.css?v=9"/>
 </head>
 
 <body>
@@ -151,5 +162,8 @@
     <script src="js/archivos.js?v=3"></script>
     <script src="js/coordenadas.js"></script>
     <script src="js/medir.js?v=2"></script>
+
+    <!-- 8. Web instalable (PWA): registra sw.js solo en la web, nunca en la app Android -->
+    <script src="js/pwa.js?v=1"></script>
 </body>
 </html>

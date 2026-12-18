@@ -18,11 +18,14 @@
 
     /* === BOTÓN FLOTANTE + PANEL MODAL === */
 
-    /* Colapsado: botón redondo flotante en esquina inferior derecha */
+    /* Colapsado: botón redondo flotante en esquina inferior derecha. En la app instalada
+       sube y se corre lo que tapan la barra de inicio y el notch (env(); sin soporte, 24/16 px). */
     #controls.controls-collapsed {
         position: fixed;
         bottom: 24px;
+        bottom: calc(24px + env(safe-area-inset-bottom, 0px));
         right: 16px;
+        right: calc(16px + env(safe-area-inset-right, 0px));
         left: auto;
         top: auto;
         width: 56px;
@@ -45,13 +48,16 @@
         background: #34495e;
     }
 
-    /* Expandido: panel modal centrado, ocupa casi toda la pantalla */
+    /* Expandido: panel modal centrado, ocupa casi toda la pantalla (sin el notch ni la
+       barra de inicio de la app instalada) */
     #controls.controls-expanded {
         position: fixed;
         top: 5vh;
+        top: calc(5vh + env(safe-area-inset-top, 0px));
         left: 50%;
         right: auto;
         bottom: 5vh;
+        bottom: calc(5vh + env(safe-area-inset-bottom, 0px));
         transform: translateX(-50%);
         width: 92vw;
         max-width: 400px;
@@ -544,10 +550,12 @@
        La lista se desplaza si no entra (con filas de 44 px pasa con el celular acostado)
        y termina arriba del botón ☰: 10 px de margen, 16 de relleno y 90 para el botón.
        El ✕ queda fijo arriba. El límite va en la lista porque .info.legend (más abajo)
-       le pone max-height: none al panel. */
+       le pone max-height: none al panel. En la app instalada el panel baja (notch) y el
+       botón ☰ sube (barra de inicio): se restan las dos áreas seguras. */
     .capas-base-panel:not(.collapsed) .capas-base-content {
         display: block;
         max-height: calc(100vh - 116px);
+        max-height: calc(100vh - 116px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
         overflow-y: auto;
         overscroll-behavior: contain;
     }
@@ -589,9 +597,11 @@
         background: #e0e0e0;
     }
 
-    /* Resultado de la búsqueda: 14 px en el celular (js/search.js pone 13 px en línea). */
+    /* Resultado de la búsqueda: 14 px en el celular (js/search.js pone 13 px en línea) y,
+       en la app instalada, arriba del botón ☰ aunque este suba (js/search.js pone bottom: 90px). */
     #buscar-estado {
         font-size: 14px !important;
+        bottom: calc(90px + env(safe-area-inset-bottom, 0px)) !important;
     }
 
     /* === ZOOM DE LEAFLET: botones de 44 px === */
