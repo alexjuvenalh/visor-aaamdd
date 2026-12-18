@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="500" viewBox="0 0 1024 500">
+  <!-- Generado por recursos/generar-iconos.js: edita el script, no este archivo. -->
+  <defs>
+    <linearGradient id="grafico-fondo" gradientUnits="userSpaceOnUse" x1="0" y1="500" x2="1024" y2="0">
+      <stop offset="0" stop-color="#10303A"/>
+      <stop offset="1" stop-color="#1D4B56"/>
+    </linearGradient>
+    <filter id="grafico-sombra" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="12"/>
+      <feOffset dy="8" result="desenfoque"/>
+      <feFlood flood-color="#000000" flood-opacity="0.4"/>
+      <feComposite in2="desenfoque" operator="in"/>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="1024" height="500" fill="url(#grafico-fondo)"/>
+  <g filter="url(#grafico-sombra)"><svg x="84" y="118" width="264" height="264" viewBox="0 0 1024 1024"><defs>
+    <linearGradient id="icono-g-fondo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1D4B56"/>
+      <stop offset="0.45" stop-color="#10303A"/>
+      <stop offset="1" stop-color="#0B242C"/>
+    </linearGradient>
+    <linearGradient id="icono-g-borde" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3A93EE"/>
+      <stop offset="1" stop-color="#2160C8"/>
+    </linearGradient>
+    <linearGradient id="icono-g-rio" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2F86E6"/>
+      <stop offset="0.55" stop-color="#2369CF"/>
+      <stop offset="1" stop-color="#1A4DAE"/>
+    </linearGradient>
+    <linearGradient id="icono-g-interior" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0F2C36"/>
+      <stop offset="1" stop-color="#14304A"/>
+    </linearGradient>
+    <clipPath id="icono-c-gota">
+      <path d="M512 222C497 252 451 318 407 384C352 466 307 532 307 603C307 716 399 808 512 808C625 808 717 716 717 603C717 532 672 466 617 384C573 318 527 252 512 222Z"/>
+    </clipPath>
+  </defs>
+  <rect x="0" y="0" width="1024" height="1024" rx="230" fill="url(#icono-g-fondo)"/>
+  <g transform="matrix(1.3419 0 0 1.3419 -175.05 -179.09)">
+    <g clip-path="url(#icono-c-gota)">
+      <rect x="290" y="205" width="444" height="620" fill="url(#icono-g-interior)"/>
+      <g fill="#1C5C8E" opacity="0.45">
+        <path d="M330 520C360 470 400 450 430 452C395 480 372 520 372 570C350 560 336 545 330 520Z"/>
+        <path d="M700 520C676 478 640 455 612 452C646 482 664 520 662 566C684 556 696 541 700 520Z"/>
+        <path d="M352 690C380 720 420 742 462 748C430 768 388 760 360 736C352 722 350 706 352 690Z"/>
+      </g>
+      <path fill="url(#icono-g-rio)" d="M506 300C520 340 560 360 548 400C536 440 448 455 440 510C432 565 520 585 515 635C510 690 450 700 455 750C458 785 480 800 500 812L600 812C585 790 560 770 562 740C565 690 625 665 622 610C618 555 525 540 535 495C545 450 610 430 605 385C600 345 540 320 506 300Z"/>
+      <g fill="none" stroke-linecap="round">
+        <path d="M520 330C560 360 575 395 545 425C505 465 465 480 470 525C475 570 540 590 548 630" stroke="#46D3F0" stroke-width="9"/>
+        <path d="M562 652C592 690 548 720 522 745C502 765 515 790 540 806" stroke="#38C2EA" stroke-width="7"/>
+        <path d="M592 420C620 452 588 478 566 498" stroke="#3AA8E8" stroke-width="6" opacity="0.9"/>
+        <path d="M432 330C468 362 424 400 396 430" stroke="#2AA7C9" stroke-width="8"/>
+        <path d="M352 522C392 484 432 472 470 462" stroke="#2C8FD6" stroke-width="8"/>
+        <path d="M338 612C380 572 420 600 410 640C400 680 440 702 472 692" stroke="#2AA7C9" stroke-width="7"/>
+        <path d="M360 704C398 734 430 762 472 772" stroke="#2563C9" stroke-width="9"/>
+        <path d="M600 330C572 360 620 390 650 410" stroke="#2C8FD6" stroke-width="7"/>
+        <path d="M598 462C650 472 682 502 692 542" stroke="#2AA7C9" stroke-width="8"/>
+        <path d="M642 562C610 602 650 642 692 652" stroke="#2563C9" stroke-width="8"/>
+        <path d="M602 702C642 692 672 722 662 762" stroke="#2AA7C9" stroke-width="7"/>
+        <path d="M470 560C452 590 470 612 492 622" stroke="#3AB6E6" stroke-width="6" opacity="0.85"/>
+      </g>
+    </g>
+    <path fill="none" stroke="url(#icono-g-borde)" stroke-width="16" stroke-linejoin="round" d="M512 222C497 252 451 318 407 384C352 466 307 532 307 603C307 716 399 808 512 808C625 808 717 716 717 603C717 532 672 466 617 384C573 318 527 252 512 222Z"/>
+  </g></svg></g>
+  <g font-family="'Segoe UI', Roboto, Arial, sans-serif">
+    <text x="400" y="196.8" font-size="58" font-weight="700" fill="#FFFFFF">Visor Hídrico MDD</text>
+    <text x="400" y="245.8" font-size="28" fill="#CFE4EA">Fajas marginales, hitos y RADA</text>
+    <text x="400" y="281.8" font-size="28" fill="#CFE4EA">de Madre de Dios</text>
+    <rect x="401" y="307.8" width="247" height="36" rx="18" fill="none" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="1.5"/>
+    <text x="524.5" y="331.75" font-size="17" font-weight="600" fill="#E6F2F5" text-anchor="middle">Proyecto personal no oficial</text>
+  </g>
+</svg>
