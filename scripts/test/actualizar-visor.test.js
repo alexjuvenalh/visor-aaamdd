@@ -896,22 +896,26 @@ test('sin DNI ni RUC 10, las capas se copian con los mismos bytes que exportó p
     }
 });
 
-// Las fajas y RADA tal como las exporta producción, con números de DNI y de RUC 10, o
-// (ocultos) como se publican: con esos números cambiados por ********.
+// Las fajas y RADA tal como las exporta producción, con números de DNI, RUC 10, carné de
+// extranjería y pasaporte, o (ocultos) como se publican: con esos números cambiados por ********.
 function capasConDocumentos(ocultos = false) {
     const capas = capasBase();
     const dni = ocultos ? '********' : '12345678';
     const ruc10 = ocultos ? '********' : '10123456789';
-    capas['faja_poligono.json'].features[0].properties.resumen = `A FAVOR DE LUIS DIAZ, CON RUC N° ${ruc10}`;
+    const ce = ocultos ? '********' : '001234567';
+    const pasaporte = ocultos ? '********' : '123456789';
+    capas['faja_poligono.json'].features[0].properties.resumen =
+        `A FAVOR DE LUIS DIAZ, CON RUC N° ${ruc10}, Y DE JOHN SMITH, CON PASAPORTE N° ${pasaporte}`;
     capas['faja_poligono.json'].features[1].properties.resumen = 'A FAVOR DE MINERA S.A.C., CON RUC N° 20123456789';
-    capas['faja_hito.json'].features[0].properties.resumen = `SOLICITADO POR JUAN PEREZ, CON DNI N° ${dni}`;
+    capas['faja_hito.json'].features[0].properties.resumen =
+        `SOLICITADO POR JUAN PEREZ, CON DNI N° ${dni}, Y ANA SILVA, CON CARNÉ DE EXTRANJERÍA N° ${ce}`;
     capas['faja_hito.json'].features[1].properties.resumen = 'PREDIO CON PARTIDA REGISTRAL Nº 11223344. UBICADO EN EL SECTOR';
-    capas['rada_fuente.json'].features[0].properties.documento = `DNI: ${dni}`;
+    capas['rada_fuente.json'].features[0].properties.documento = `DNI: ${dni}/Carnet extranjería: ${ce}/Pasaporte: ${pasaporte}`;
     capas['rada_fuente.json'].features[1].properties.documento = 'RUC: 20123456789';
     return capas;
 }
 
-test('con --aplicar, RADA y las fajas se publican sin los números de DNI ni de RUC 10; el RUC 20 y lo demás quedan', (t) => {
+test('con --aplicar, RADA y las fajas se publican sin los números de DNI, RUC 10, carné de extranjería ni pasaporte; el RUC 20 y lo demás quedan', (t) => {
     const esc = prepararEscenario({ nuevas: capasConDocumentos(), shp: SHP_AB });
     t.after(() => limpiar(esc));
     // El visor publicaba los números, como antes de ocultarlos en todas las capas.

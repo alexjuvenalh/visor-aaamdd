@@ -65,29 +65,47 @@ function redondearCoordenadas(coleccion) {
 }
 
 // Datos personales: ninguna capa publica el número de documento de una persona natural,
-// es decir el DNI y el RUC que empieza con 10, que lleva el DNI adentro. El RUC de las
-// empresas (20...) queda.
+// es decir el DNI, el RUC que empieza con 10, que lleva el DNI adentro, el carné de
+// extranjería y el pasaporte. El RUC de las empresas (20...) queda.
 const OCULTO = '********';
 
 // El número que sigue a "DNI" (también "D.N.I." o "DNIs"; con "N°", "Nº", "Nro." o ":"
 // opcionales y cualquier espacio), con todos sus dígitos aunque los separen puntos o guiones.
 const DNI_EN_TEXTO = /(\bD\.?N\.?I\.?S?\s*:?\s*(?:N(?:RO|O)?\.?\s*[°º]?\s*:?\s*)?)\d+(?:[.-]\d+)*/gi;
 
+// El número que sigue a "carné de extranjería" (también "carnet" o "carne", con o sin "de"),
+// a "CE" o "C.E." y a "pasaporte", en mayúsculas o minúsculas y con o sin tilde (también
+// con el acento como un carácter aparte); con "N°", "Nº", "Nro." o ":" opcionales y cualquier
+// espacio. La etiqueta no puede ser el final de otra palabra. El número puede tener letras,
+// como el pasaporte de otro país, y partes separadas por puntos o guiones, cada una con
+// algún dígito.
+const CARNE_O_PASAPORTE_EN_TEXTO = new RegExp(
+    String.raw`((?<![\p{L}\p{N}])` +
+        String.raw`(?:CARN[EÉ]\u0301?T?\s+(?:DE\s+)?EXTRANJER[IÍ]\u0301?A|C(?:\.\s?)?E\.?|PASAPORTE)` +
+        String.raw`\s*:?\s*(?:N(?:RO|O)?\.?\s*[°º]?\s*:?\s*)?)` +
+        String.raw`[A-Z]*\d[A-Z\d]*(?:[.-][A-Z]*\d[A-Z\d]*)*`,
+    'giu',
+);
+
 // Un RUC de persona natural dentro de un texto: 11 dígitos seguidos que empiezan con 10.
 const RUC_10_EN_TEXTO = /(?<!\d)10\d{9}(?!\d)/g;
 
-// Cambia por ******** los dígitos del número que sigue a "DNI" y los de todo RUC 10 de un
-// texto; el resto del texto queda igual. Aplicarla dos veces da lo mismo. Lo que no es
-// texto (null, por ejemplo) se devuelve tal cual.
+// Cambia por ******** el número que sigue a "DNI", a "carné de extranjería", "CE" o "C.E."
+// y a "pasaporte", y todo RUC 10 de un texto; el resto del texto queda igual. Aplicarla dos
+// veces da lo mismo. Lo que no es texto (null, por ejemplo) se devuelve tal cual.
 function ocultarDocumentosEnTexto(texto) {
     if (typeof texto !== 'string') return texto;
-    return texto.replace(DNI_EN_TEXTO, (_, antes) => antes + OCULTO).replace(RUC_10_EN_TEXTO, OCULTO);
+    return texto
+        .replace(DNI_EN_TEXTO, (_, antes) => antes + OCULTO)
+        .replace(CARNE_O_PASAPORTE_EN_TEXTO, (_, antes) => antes + OCULTO)
+        .replace(RUC_10_EN_TEXTO, OCULTO);
 }
 
 // Un número suelto de 8 dígitos, el largo de un DNI.
 const OCHO_DIGITOS = /(?<!\d)\d{8}(?!\d)/g;
 
-// El campo documento de rada_fuente ("DNI: n" o "RUC: n"; a veces varios, separados por "/"):
+// El campo documento de rada_fuente ("DNI: n", "RUC: n", "Carnet extranjería: n" o
+// "Pasaporte: n"; a veces varios, separados por "/"):
 // oculta lo mismo que ocultarDocumentosEnTexto y, además, todo número de 8 dígitos, que en
 // este campo es un DNI aunque la etiqueta diga otra cosa ("RUC: " con 8 dígitos, o sin
 // etiqueta). El RUC 20 y los demás RUC quedan. Aplicarla dos veces da lo mismo.

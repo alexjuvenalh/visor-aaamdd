@@ -646,7 +646,42 @@ test('ocultarDocumentosEnTexto cambia por ******** los dígitos del número que 
     assert.equal(ocultarDocumentosEnTexto(null), null);
 });
 
-test('las capas publicadas no tienen números de DNI ni de RUC 10', () => {
+test('ocultarDocumentosEnTexto cambia por ******** el número de carné de extranjería y de pasaporte, en mayúsculas o minúsculas y con o sin tilde', () => {
+    const casos = [
+        ['CON CARNET DE EXTRANJERIA N° 001234567, EL USO', 'CON CARNET DE EXTRANJERIA N° ********, EL USO'],
+        ['con carné de extranjería nº 001234567', 'con carné de extranjería nº ********'],
+        ['CARNÉ DE EXTRANJERÍA: 001234567.', 'CARNÉ DE EXTRANJERÍA: ********.'],
+        ['Carne de Extranjeria Nro. 001.234.567', 'Carne de Extranjeria Nro. ********'],
+        ['Carnet extranjería: 123456789', 'Carnet extranjería: ********'],
+        // La tilde también puede venir como un carácter aparte (la letra y después el acento).
+        ['Carne\u0301 de extranjeri\u0301a: 001234567', 'Carne\u0301 de extranjeri\u0301a: ********'],
+        ['IDENTIFICADO CON CE N° 001234567 Y', 'IDENTIFICADO CON CE N° ******** Y'],
+        ['C.E. Nº 001234567', 'C.E. Nº ********'],
+        ['c.e.: 001234567', 'c.e.: ********'],
+        ['C. E. N°001234567', 'C. E. N°********'],
+        ['CON PASAPORTE N° 123456789, EL USO', 'CON PASAPORTE N° ********, EL USO'],
+        ['pasaporte nro. 123456789', 'pasaporte nro. ********'],
+        // El pasaporte de otro país puede tener letras.
+        ['Pasaporte: FP123456', 'Pasaporte: ********'],
+        ['PASAPORTE Nº C01X00T47-2', 'PASAPORTE Nº ********'],
+        [
+            'Pasaporte: 123456789/Carnet extranjería: 001234567/DNI: 12345678',
+            'Pasaporte: ********/Carnet extranjería: ********/DNI: ********',
+        ],
+        // Quedan igual: el RUC de una empresa, otras siglas, las palabras con "CE" y lo que no tiene número.
+        ['CON PASAPORTE N° 123456789 Y RUC N° 20123456789', 'CON PASAPORTE N° ******** Y RUC N° 20123456789'],
+        ['CERCA DEL KM 12, A ONCE 15 M', 'CERCA DEL KM 12, A ONCE 15 M'],
+        ['C.E.I. N° 123', 'C.E.I. N° 123'],
+        ['PASAPORTE VIGENTE', 'PASAPORTE VIGENTE'],
+        ['CARNET DE EXTRANJERIA EN TRAMITE', 'CARNET DE EXTRANJERIA EN TRAMITE'],
+    ];
+    for (const [texto, esperado] of casos) {
+        assert.equal(ocultarDocumentosEnTexto(texto), esperado, texto);
+        assert.equal(ocultarDocumentosEnTexto(esperado), esperado, `${texto}: aplicarla dos veces da lo mismo`);
+    }
+});
+
+test('las capas publicadas no tienen números de DNI, RUC 10, carné de extranjería ni pasaporte', () => {
     const dir = path.join(__dirname, '..', '..', 'visor', 'geojson');
     for (const capa of CAPAS) {
         const texto = fs.readFileSync(path.join(dir, capa.archivo), 'utf8');
@@ -729,6 +764,28 @@ test('prepararCapa redondea y oculta en el resumen de faja_hito y faja_poligono 
         assert.equal(JSON.stringify(preparada), JSON.stringify(esperada), crear.name);
         assert.equal(JSON.stringify(prepararCapa(preparada)), JSON.stringify(preparada), `${crear.name}: prepararla dos veces da lo mismo`);
     }
+});
+
+test('ocultarDocumentos oculta el carné de extranjería y el pasaporte en el documento de RADA y en todo resumen; el RUC 20 y lo demás quedan', () => {
+    // Las capas como las exporta producción o (ocultos) como se publican.
+    const capa = (ocultos) => {
+        const n = (numero) => (ocultos ? '********' : numero);
+        return coleccion([
+            rada(1, `Carnet extranjería: ${n('123456789')}`),
+            rada(2, `Pasaporte: ${n('123456789')}`),
+            rada(3, `CARNÉ DE EXTRANJERÍA: ${n('001234567')}/RUC: 20123456789`),
+            uso(4, null, null, `OTORGAR A JOHN SMITH, CON CARNET DE EXTRANJERIA N° ${n('001234567')}, EL USO TEMPORAL`),
+            hito(5, `SOLICITADO POR ANA SILVA, CON PASAPORTE N° ${n('FP123456')}, LA DELIMITACION`),
+            faja(6, `A FAVOR DE LUIS DIAZ, CON C.E. N° ${n('001234567')}, Y DE MINERA S.A.C., CON RUC N° 20123456789`),
+        ]);
+    };
+    const entrada = capa(false);
+    const original = JSON.stringify(entrada);
+    const oculta = ocultarDocumentos(entrada);
+    assert.equal(JSON.stringify(entrada), original, 'no modifica la colección recibida');
+    // Como texto, para comparar también el orden de las claves y la geometría.
+    assert.equal(JSON.stringify(oculta), JSON.stringify(capa(true)));
+    assert.equal(JSON.stringify(ocultarDocumentos(oculta)), JSON.stringify(oculta), 'aplicarla dos veces da lo mismo');
 });
 
 test('prepararCapa publica uso_temporal como antes: redondeado, numero_documento en null y resumen oculto; el RUC 20 queda', () => {

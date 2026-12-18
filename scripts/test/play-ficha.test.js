@@ -48,6 +48,14 @@ test('ficha.md: la descripción completa tiene hasta 4000 caracteres, empieza co
     }
 });
 
+test('ficha.md: la descripción completa y las notas dicen qué números de documento se muestran ocultos', () => {
+    const frase =
+        'Los números de documento de personas naturales (DNI, RUC 10, carné de extranjería y pasaporte) se muestran ocultos.';
+    for (const titulo of ['Descripción completa', 'Notas de la versión 2.0.0']) {
+        assert.ok(bloque(titulo).includes(frase), `falta en "${titulo}": ${frase}`);
+    }
+});
+
 test('ficha.md: las notas de la versión 2.0.0 tienen hasta 500 caracteres', () => {
     const notas = bloque('Notas de la versión 2.0.0');
     assert.ok(largo(notas) <= 500, `${largo(notas)} caracteres`);

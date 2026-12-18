@@ -57,11 +57,11 @@ Las coordenadas se redondean a 6 decimales (unos 10 cm), sin simplificar: la
 comparación ya usa las redondeadas y --aplicar copia las capas así, junto con
 visor/geojson/version.json, que la app usa para bajar los datos nuevos.
 
-No se publica el número de documento de una persona natural (el DNI y el RUC
-que empieza con 10): en uso_temporal, numero_documento queda en null; en el
-resumen de uso_temporal, faja_hito y faja_poligono y en el documento de
-rada_fuente, sus dígitos se cambian por ********. El RUC de las empresas
-(20...) queda.
+No se publica el número de documento de una persona natural (DNI, RUC que
+empieza con 10, carné de extranjería y pasaporte): en uso_temporal,
+numero_documento queda en null si es un DNI o un RUC 10; en el resumen de
+uso_temporal, faja_hito y faja_poligono y en el documento de rada_fuente, esos
+números se cambian por ********. El RUC de las empresas (20...) queda.
 
 Códigos de salida: 0 bien, 1 error, 2 copia frenada por bajas.
 `;
@@ -257,8 +257,8 @@ function actualizar({ host, raizVisor, dirSisgeoalfa, generador, rutaShp, tempor
 
         // Se compara y se publica la capa preparada. Sus coordenadas van redondeadas a 6
         // decimales (unos 10 cm): lo que cambia después del sexto decimal no cuenta como
-        // cambio. En todas las capas van ocultos los números de DNI y de RUC 10, así que
-        // ocultarlos no cuenta como cambio cada mes.
+        // cambio. En todas las capas van ocultos los números de DNI, RUC 10, carné de
+        // extranjería y pasaporte, así que ocultarlos no cuenta como cambio cada mes.
         const preparada = prepararCapa(nueva);
         exportadas[capa.archivo] = { bytes: Buffer.from(JSON.stringify(preparada)), features: preparada.features.length };
         publicadas[capa.archivo] = { bytes: bytesPubWeb, features: publicada.features.length };

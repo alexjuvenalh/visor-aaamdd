@@ -67,7 +67,11 @@ const SECCIONES = {
         'snirh.ana.gob.pe',
         'sus propias políticas de privacidad',
     ],
-    capas: ['información pública de la ANA', 'DNI', 'empiezan con 10', 'se ocultan'],
+    capas: [
+        'información pública de la ANA',
+        'Los números de documento de personas naturales (DNI, RUC 10, carné de extranjería y pasaporte) se ocultan y se ven como "********"',
+        'Los RUC de empresas se muestran',
+    ],
     menores: ['no está dirigido a niños'],
     cambios: ['esta misma página', CORREO],
 };

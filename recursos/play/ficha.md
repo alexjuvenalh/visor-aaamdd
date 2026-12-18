@@ -60,7 +60,7 @@ Qué puede hacer:
 
 Las capas vienen incluidas en la app y se ven sin conexión. Cuando hay internet, la app revisa si hay datos más nuevos. El mapa satelital de fondo necesita conexión.
 
-Privacidad: la app no pide cuentas, no tiene publicidad ni analítica y no recopila datos personales. La ubicación se usa solo en el dispositivo, cuando usted toca el botón GPS. Los números de DNI y los RUC que empiezan con 10, de personas naturales, se muestran ocultos.
+Privacidad: la app no pide cuentas, no tiene publicidad ni analítica y no recopila datos personales. La ubicación se usa solo en el dispositivo, cuando usted toca el botón GPS. Los números de documento de personas naturales (DNI, RUC 10, carné de extranjería y pasaporte) se muestran ocultos.
 Política de privacidad: https://visoraaamdd.digital/privacidad.html
 
 Contacto: alexjuvenalh@gmail.com
@@ -71,7 +71,7 @@ Contacto: alexjuvenalh@gmail.com
 ```text
 Primera versión en Google Play, con nuevo nombre: Visor Hídrico MDD.
 • Proyecto personal de apoyo, no oficial.
-• Los números de DNI y los RUC de personas naturales se muestran ocultos.
+• Los números de documento de personas naturales (DNI, RUC 10, carné de extranjería y pasaporte) se muestran ocultos.
 • Abre al instante con los datos incluidos y funciona sin conexión.
 • Mejoras en el GPS, las descargas y la búsqueda.
 ```
