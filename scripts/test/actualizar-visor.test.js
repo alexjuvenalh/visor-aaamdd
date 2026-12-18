@@ -853,7 +853,7 @@ test('con --aplicar, uso_temporal se publica sin los números de DNI ni de RUC 1
     assert.deepEqual(fotografiar(esc.visor), despues, 'no copia nada');
 });
 
-test('sin DNI ni RUC 10 en uso_temporal, las capas se copian con los mismos bytes que exportó producción, como antes', (t) => {
+test('sin DNI ni RUC 10, las capas se copian con los mismos bytes que exportó producción, como antes', (t) => {
     const nuevas = nuevasSinBajas();
     // Una empresa (RUC 20) y otros números en el resumen: no hay nada que ocultar.
     nuevas['uso_temporal.json'] = coleccion([
@@ -863,8 +863,10 @@ test('sin DNI ni RUC 10 en uso_temporal, las capas se copian con los mismos byte
             resumen: 'OTORGAR A MINERA S.A.C., CON RUC N° 20123456789 (RD N° 0112-2021, CUT 12345-2021)',
         }),
     ]);
-    // Las otras capas se publican como antes, aunque su resumen nombre un DNI.
-    nuevas['faja_hito.json'].features[2].properties.resumen = 'SOLICITADO POR JUAN PEREZ, CON DNI N° 12345678';
+    // En las otras capas tampoco: un RUC 20 y una partida registral quedan como los exportó producción.
+    nuevas['faja_hito.json'].features[2].properties.resumen =
+        'PREDIO CON PARTIDA REGISTRAL Nº 11223344, A FAVOR DE MINERA S.A.C., CON RUC N° 20123456789';
+    nuevas['rada_fuente.json'].features[2].properties.documento = 'RUC: 20123456789';
     const esc = prepararEscenario({ nuevas, shp: [...SHP_AB, { archivo: 'C.pdf', x: -69.3, y: -12.3 }] });
     t.after(() => limpiar(esc));
     const r = correr(esc, ['--host', HOST, '--aplicar']);
@@ -892,6 +894,70 @@ test('sin DNI ni RUC 10 en uso_temporal, las capas se copian con los mismos byte
             );
         }
     }
+});
+
+// Las fajas y RADA tal como las exporta producción, con números de DNI y de RUC 10, o
+// (ocultos) como se publican: con esos números cambiados por ********.
+function capasConDocumentos(ocultos = false) {
+    const capas = capasBase();
+    const dni = ocultos ? '********' : '12345678';
+    const ruc10 = ocultos ? '********' : '10123456789';
+    capas['faja_poligono.json'].features[0].properties.resumen = `A FAVOR DE LUIS DIAZ, CON RUC N° ${ruc10}`;
+    capas['faja_poligono.json'].features[1].properties.resumen = 'A FAVOR DE MINERA S.A.C., CON RUC N° 20123456789';
+    capas['faja_hito.json'].features[0].properties.resumen = `SOLICITADO POR JUAN PEREZ, CON DNI N° ${dni}`;
+    capas['faja_hito.json'].features[1].properties.resumen = 'PREDIO CON PARTIDA REGISTRAL Nº 11223344. UBICADO EN EL SECTOR';
+    capas['rada_fuente.json'].features[0].properties.documento = `DNI: ${dni}`;
+    capas['rada_fuente.json'].features[1].properties.documento = 'RUC: 20123456789';
+    return capas;
+}
+
+test('con --aplicar, RADA y las fajas se publican sin los números de DNI ni de RUC 10; el RUC 20 y lo demás quedan', (t) => {
+    const esc = prepararEscenario({ nuevas: capasConDocumentos(), shp: SHP_AB });
+    t.after(() => limpiar(esc));
+    // El visor publicaba los números, como antes de ocultarlos en todas las capas.
+    for (const sub of SUBS) {
+        for (const [archivo, datos] of Object.entries(capasConDocumentos())) {
+            fs.writeFileSync(path.join(esc.visor, sub, archivo), JSON.stringify(datos));
+        }
+    }
+    const antes = fotografiar(esc.visor);
+    const shp = 'SHP de RADA (2 puntos): todos están en producción.\n';
+    const r = correr(esc, ['--host', HOST, '--aplicar']);
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, '');
+    assert.equal(
+        r.stdout,
+        ENCABEZADO +
+            'faja_poligono: 2 -> 2 | altas 0 | bajas 0 | cambios 1 (resumen 1)\n' +
+            'faja_hito: 2 -> 2 | altas 0 | bajas 0 | cambios 1 (resumen 1)\n' +
+            'uso_temporal: sin cambios (1)\n' +
+            'rada_fuente: 2 -> 2 | altas 0 | bajas 0 | cambios 1 (documento 1)\n' +
+            '\n' +
+            shp +
+            '\n' +
+            'Copiado a web y www: faja_poligono.json, faja_hito.json, rada_fuente.json.\n' +
+            'Git queda en tus manos: revisá con git status y decidí el commit.\n',
+    );
+    const despues = fotografiar(esc.visor);
+    const ocultas = capasConDocumentos(true);
+    const copiadas = {};
+    for (const archivo of ['faja_poligono.json', 'faja_hito.json', 'rada_fuente.json']) {
+        const texto = JSON.stringify(ocultas[archivo]);
+        for (const sub of SUBS) copiadas[`${sub}/${archivo}`] = texto;
+        assert.deepEqual(JSON.parse(despues['visor/geojson/version.json']).archivos[archivo], {
+            sha256: sha256De(texto),
+            bytes: Buffer.byteLength(texto),
+            features: 2,
+        });
+    }
+    assert.deepEqual(sinVersion(despues), { ...antes, ...copiadas });
+
+    // El mes siguiente, la misma exportación ya no cuenta como cambio.
+    const otraVez = correr(esc, ['--host', HOST, '--aplicar']);
+    assert.equal(otraVez.status, 0);
+    assert.equal(otraVez.stderr, '');
+    assert.equal(otraVez.stdout, ENCABEZADO + SIN_CAMBIOS + '\n' + shp + '\n' + 'El visor ya está al día.\n');
+    assert.deepEqual(fotografiar(esc.visor), despues, 'no copia nada');
 });
 
 test('la línea de una capa muestra los duplicados', (t) => {

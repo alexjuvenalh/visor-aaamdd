@@ -16,6 +16,7 @@ const {
     redondearCoordenadas,
     ocultarDocumentos,
     ocultarDocumentosEnTexto,
+    prepararCapa,
     crearVersion,
     textoVersion,
     compararCapa,
@@ -645,8 +646,107 @@ test('ocultarDocumentosEnTexto cambia por ******** los dígitos del número que 
     assert.equal(ocultarDocumentosEnTexto(null), null);
 });
 
-test('la capa publicada uso_temporal no tiene números de DNI ni de RUC 10', () => {
-    const texto = fs.readFileSync(path.join(__dirname, '..', '..', 'visor', 'geojson', 'uso_temporal.json'), 'utf8');
-    // Sin assert.equal: si falla, el mensaje no muestra ningún número de documento.
-    assert.ok(JSON.stringify(ocultarDocumentos(JSON.parse(texto))) === texto, 'ocultarlos de nuevo no cambia ni un byte');
+test('las capas publicadas no tienen números de DNI ni de RUC 10', () => {
+    const dir = path.join(__dirname, '..', '..', 'visor', 'geojson');
+    for (const capa of CAPAS) {
+        const texto = fs.readFileSync(path.join(dir, capa.archivo), 'utf8');
+        // Sin assert.equal: si falla, el mensaje no muestra ningún número de documento.
+        assert.ok(JSON.stringify(prepararCapa(JSON.parse(texto))) === texto, `${capa.archivo}: prepararla de nuevo no cambia ni un byte`);
+    }
+});
+
+// --- Datos personales en todas las capas ----------------------------------------------
+
+// Un punto de rada_fuente, con las properties en el orden del export.
+function rada(id, documento) {
+    return punto(id, -69.123456, -12.654321, { usuario: 'USUARIO DE PRUEBA', documento, uso: 'Minero', archivo: '59-RA-0232-2004-02' });
+}
+
+test('ocultarDocumentos cambia por ******** los números de DNI y de RUC 10 del documento de RADA; el RUC 20 y lo demás quedan igual', () => {
+    const documentos = [
+        ['DNI: 12345678', 'DNI: ********'],
+        ['RUC: 10123456789', 'RUC: ********'],
+        ['DNI: 12345678/DNI: 87654321/DN', 'DNI: ********/DNI: ********/DN'],
+        ['DNI: 1234567', 'DNI: ********'],
+        ['RUC: 10987654321,', 'RUC: ********,'],
+        // En el documento, un número de 8 dígitos es un DNI aunque la etiqueta diga otra cosa.
+        ['RUC: 12345678', 'RUC: ********'],
+        [': 12345678', ': ********'],
+        // Quedan igual: el RUC de una empresa, los otros RUC y lo que no tiene número.
+        ['RUC: 20123456789', 'RUC: 20123456789'],
+        ['RUC: 17123456789', 'RUC: 17123456789'],
+        ['RUC: Organización Comunal', 'RUC: Organización Comunal'],
+        [null, null],
+    ];
+    const entrada = coleccion(documentos.map(([documento], i) => rada(i + 1, documento)));
+    const original = JSON.stringify(entrada);
+    const oculta = ocultarDocumentos(entrada);
+    assert.equal(JSON.stringify(entrada), original, 'no modifica la colección recibida');
+    const esperada = coleccion(documentos.map(([, documento], i) => rada(i + 1, documento)));
+    // Como texto, para comparar también el orden de las claves y la geometría.
+    assert.equal(JSON.stringify(oculta), JSON.stringify(esperada));
+    assert.equal(JSON.stringify(ocultarDocumentos(oculta)), JSON.stringify(oculta), 'aplicarla dos veces da lo mismo');
+});
+
+// Un hito y un polígono de faja tal como los exporta producción: con más de 6 decimales.
+function hito(id, resumen) {
+    return punto(id, -69.72441420149, -13.98064847851, { hito: 'H-1', resumen, archivo: '59-RD-0111-2021-07.pdf' });
+}
+
+function faja(id, resumen) {
+    return {
+        type: 'Feature',
+        properties: { id_poligono_faja_marginal: id, nombre_faja: 'TRAMO 1', resumen, sector: 'A' },
+        geometry: {
+            type: 'Polygon',
+            coordinates: [[[-69.1234564999, -12.0000004], [-69.1, -12.1], [-69.2, -12.1], [-69.1234564999, -12.0000004]]],
+        },
+    };
+}
+
+test('prepararCapa redondea y oculta en el resumen de faja_hito y faja_poligono los números de DNI y de RUC 10, como en uso_temporal', () => {
+    const resumenes = [
+        [
+            'SOLICITADO POR JUAN PEREZ, IDENTIFICADO CON DNI N° 12345678, LA DELIMITACION',
+            'SOLICITADO POR JUAN PEREZ, IDENTIFICADO CON DNI N° ********, LA DELIMITACION',
+        ],
+        ['A FAVOR DE LUIS DIAZ, CON RUC N° 10123456789', 'A FAVOR DE LUIS DIAZ, CON RUC N° ********'],
+        // Quedan igual: el RUC de una empresa y los números que no son un documento de identidad.
+        [
+            'A FAVOR DE MINERA S.A.C., CON RUC N° 20123456789 (CUT 12345-2021)',
+            'A FAVOR DE MINERA S.A.C., CON RUC N° 20123456789 (CUT 12345-2021)',
+        ],
+        ['PREDIO CON PARTIDA REGISTRAL Nº 11223344. UBICADO EN EL SECTOR', 'PREDIO CON PARTIDA REGISTRAL Nº 11223344. UBICADO EN EL SECTOR'],
+        [null, null],
+    ];
+    for (const crear of [hito, faja]) {
+        const entrada = coleccion(resumenes.map(([resumen], i) => crear(i + 1, resumen)));
+        const original = JSON.stringify(entrada);
+        const preparada = prepararCapa(entrada);
+        assert.equal(JSON.stringify(entrada), original, `${crear.name}: no modifica la colección recibida`);
+        // Solo cambian el resumen y el redondeo: las demás properties, el orden de las claves y la geometría quedan.
+        const esperada = redondearCoordenadas(coleccion(resumenes.map(([, resumen], i) => crear(i + 1, resumen))));
+        assert.equal(JSON.stringify(preparada), JSON.stringify(esperada), crear.name);
+        assert.equal(JSON.stringify(prepararCapa(preparada)), JSON.stringify(preparada), `${crear.name}: prepararla dos veces da lo mismo`);
+    }
+});
+
+test('prepararCapa publica uso_temporal como antes: redondeado, numero_documento en null y resumen oculto; el RUC 20 queda', () => {
+    const conDecimales = (f) => ({ ...f, geometry: { type: 'Point', coordinates: [-69.12345649, -12.00000051] } });
+    const redondeado = (f) => ({ ...f, geometry: { type: 'Point', coordinates: [-69.123456, -12.000001] } });
+    const entrada = coleccion(
+        [
+            uso(1, 'DNI', '12345678', 'OTORGAR A JUAN PEREZ, CON DNI N° 12345678, EL USO TEMPORAL'),
+            uso(2, 'RUC', '10123456789', 'OTORGAR A LUIS DIAZ, CON RUC N° 10123456789'),
+            uso(3, 'RUC', '20123456789', 'OTORGAR A MINERA S.A.C., CON RUC N° 20123456789'),
+        ].map(conDecimales),
+    );
+    const esperada = coleccion(
+        [
+            uso(1, 'DNI', null, 'OTORGAR A JUAN PEREZ, CON DNI N° ********, EL USO TEMPORAL'),
+            uso(2, 'RUC', null, 'OTORGAR A LUIS DIAZ, CON RUC N° ********'),
+            uso(3, 'RUC', '20123456789', 'OTORGAR A MINERA S.A.C., CON RUC N° 20123456789'),
+        ].map(redondeado),
+    );
+    assert.equal(JSON.stringify(prepararCapa(entrada)), JSON.stringify(esperada));
 });

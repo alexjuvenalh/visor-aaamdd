@@ -1255,6 +1255,38 @@ test('Búsqueda: un número de documento oculto (null) no se encuentra; el RUC d
     }
 });
 
+test('Popups y búsqueda: los documentos ocultos de RADA y del resumen se ven tal cual y no se encuentran; el RUC de una empresa sí', async () => {
+    const datos = datosDePrueba();
+    // El primero tenía el DNI 45678912 y el hito, el DNI 87654321: se publican como ********.
+    datos.rada_por_fuente = coleccion([
+        punto({ ...PROPS_RADA, documento: 'DNI: ********' }, -69.0, -12.4),
+        punto({ ...PROPS_RADA, documento: 'RUC: 20987654321' }, -68.9, -12.4),
+    ]);
+    datos.faja_hito.features[0].properties = { ...PROPS_HITO, resumen: 'SOLICITADO POR JUAN PEREZ, CON DNI N° ********' };
+    const v = visorConDatosGlobales({ datosGlobales: datos });
+    for (const id of ['chkHito', 'chkRadaFuente']) v.$(id).click();
+    await esperar();
+    await esperar();
+    const d = v.s.AppState.data;
+    const [oculto, ruc] = geojsonDe(v, d.rada_por_fuente).getLayers().map((capa) => htmlDelPopup(capa));
+    const documento = '<b>Documento:</b> 20123456789<br/>';
+    assert.equal(oculto, POPUP_RADA.replace(documento, '<b>Documento:</b> DNI: ********<br/>'));
+    assert.equal(ruc, POPUP_RADA.replace(documento, '<b>Documento:</b> RUC: 20987654321<br/>'), 'el RUC de una empresa se ve como antes');
+    assert.equal(
+        htmlDelPopup(geojsonDe(v, d.faja_hito).getLayers()[0]),
+        POPUP_HITO.replace('<b>Resumen:</b> Hito de prueba<br/>', '<b>Resumen:</b> SOLICITADO POR JUAN PEREZ, CON DNI N° ********<br/>'),
+    );
+    for (const [texto, estado] of [
+        ['45678912', 'Sin resultados para "45678912".'],
+        ['20987654321', '1 resultado para "20987654321" (RADA Fuente).'],
+    ]) {
+        const w = visorConDatos();
+        await buscar(w, texto);
+        await terminarCargas(w, principalesDe(datos));
+        await hasta(() => estadoDeBusqueda(w) === estado, `${texto}: ${estado}`);
+    }
+});
+
 // =================================================================================
 // Panel de controles del celular
 // =================================================================================

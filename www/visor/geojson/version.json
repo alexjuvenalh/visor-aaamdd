@@ -1,13 +1,13 @@
 {
-  "generado": "2026-12-18T16:49:36.771Z",
+  "generado": "2026-12-18T17:49:10.601Z",
   "archivos": {
     "faja_poligono.json": {
-      "sha256": "22cc562ce8683e572708b4ee6058315b768561789d376343191028b338704709",
+      "sha256": "0fda14b704b0c05a9fce115f94b8b952fd8a9a6820164ed5ca2ffffc4023df32",
       "bytes": 9292917,
       "features": 432
     },
     "faja_hito.json": {
-      "sha256": "0b839f8d636f789e3f86cb6e1513232b5917c2727fd2fa1e28c36145155fdeb4",
+      "sha256": "1aed5343a72e57af1900ed6b2088ae90d1662e2d6482733e28e333c06d4d29d8",
       "bytes": 7614340,
       "features": 6829
     },
@@ -17,8 +17,8 @@
       "features": 133
     },
     "rada_fuente.json": {
-      "sha256": "5848e516a10b2ebbbbea27f0a47e7f57ff6955b4692b0cf6447206dcbb4a5783",
-      "bytes": 3298926,
+      "sha256": "28834127e00ccf5392262be57cf3badd1ca9452f7edee308ad40a65303638cb9",
+      "bytes": 3298298,
       "features": 2858
     }
   }

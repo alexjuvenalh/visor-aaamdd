@@ -2,7 +2,7 @@
 
 // Lógica de la actualización mensual del visor: comparar capas por ID,
 // leer el SHP de RADA, redondear coordenadas, ocultar los documentos de
-// personas naturales en uso_temporal, describir los archivos en
+// personas naturales en todas las capas, describir los archivos en
 // version.json y copiar las capas aprobadas a web y www.
 // No toca la base de datos ni git.
 
@@ -64,7 +64,7 @@ function redondearCoordenadas(coleccion) {
     };
 }
 
-// Datos personales: uso_temporal no publica el número de documento de una persona natural,
+// Datos personales: ninguna capa publica el número de documento de una persona natural,
 // es decir el DNI y el RUC que empieza con 10, que lleva el DNI adentro. El RUC de las
 // empresas (20...) queda.
 const OCULTO = '********';
@@ -84,6 +84,18 @@ function ocultarDocumentosEnTexto(texto) {
     return texto.replace(DNI_EN_TEXTO, (_, antes) => antes + OCULTO).replace(RUC_10_EN_TEXTO, OCULTO);
 }
 
+// Un número suelto de 8 dígitos, el largo de un DNI.
+const OCHO_DIGITOS = /(?<!\d)\d{8}(?!\d)/g;
+
+// El campo documento de rada_fuente ("DNI: n" o "RUC: n"; a veces varios, separados por "/"):
+// oculta lo mismo que ocultarDocumentosEnTexto y, además, todo número de 8 dígitos, que en
+// este campo es un DNI aunque la etiqueta diga otra cosa ("RUC: " con 8 dígitos, o sin
+// etiqueta). El RUC 20 y los demás RUC quedan. Aplicarla dos veces da lo mismo.
+function ocultarDocumentoEnCampo(texto) {
+    if (typeof texto !== 'string') return texto;
+    return ocultarDocumentosEnTexto(texto).replace(OCHO_DIGITOS, OCULTO);
+}
+
 // Un número de documento de persona natural: un DNI (8 dígitos, o el tipo dice DNI) o un
 // RUC de 11 dígitos que empieza con 10. Se ignoran espacios, puntos y guiones.
 function esDocumentoDePersona(tipo, numero) {
@@ -92,10 +104,11 @@ function esDocumentoDePersona(tipo, numero) {
     return typeof tipo === 'string' && tipo.replace(/[\s.]/g, '').toUpperCase() === 'DNI';
 }
 
-// Copia de uso_temporal sin los números de documento de personas naturales: si es de una
-// persona natural, numero_documento queda en null y, en resumen, esos números quedan como
-// ********. El RUC 20, las demás properties, el orden de las claves y la geometría no
-// cambian; la colección recibida tampoco. Aplicarla dos veces da lo mismo.
+// Copia de una capa sin los números de documento de personas naturales, en los campos que
+// los publican: numero_documento (uso_temporal) queda en null si es de una persona natural;
+// en resumen (uso_temporal, faja_hito y faja_poligono) y en documento (rada_fuente), esos
+// números quedan como ********. El RUC 20, las demás properties, el orden de las claves y
+// la geometría no cambian; la colección recibida tampoco. Aplicarla dos veces da lo mismo.
 function ocultarDocumentos(coleccion) {
     return {
         ...coleccion,
@@ -108,17 +121,18 @@ function ocultarDocumentos(coleccion) {
             if (conNumero && esDocumentoDePersona(p.tipo_documento, numero)) cambios.numero_documento = null;
             const resumen = ocultarDocumentosEnTexto(p.resumen);
             if (resumen !== p.resumen) cambios.resumen = resumen;
+            const documento = ocultarDocumentoEnCampo(p.documento);
+            if (documento !== p.documento) cambios.documento = documento;
             // Son claves que ya existen: el spread las deja en su lugar.
             return Object.keys(cambios).length ? { ...f, properties: { ...p, ...cambios } } : f;
         }),
     };
 }
 
-// Lo que se compara y se publica de una capa exportada: las coordenadas redondeadas a 6
-// decimales y, en uso_temporal, sin los números de documento de personas naturales.
-function prepararCapa(nombre, coleccion) {
-    const redondeada = redondearCoordenadas(coleccion);
-    return nombre === 'uso_temporal' ? ocultarDocumentos(redondeada) : redondeada;
+// Lo que se compara y se publica de una capa exportada, igual en todas las capas: las
+// coordenadas redondeadas a 6 decimales y sin los números de documento de personas naturales.
+function prepararCapa(coleccion) {
+    return ocultarDocumentos(redondearCoordenadas(coleccion));
 }
 
 // Contenido de version.json: `generado` (fecha ISO) y, por archivo, sha256, bytes y
