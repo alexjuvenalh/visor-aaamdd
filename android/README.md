@@ -5,13 +5,15 @@
 - La app se llama **Visor Hídrico MDD** y su paquete (`namespace` y `applicationId` en `android/app/build.gradle`) es `io.github.alexjuvenalh.visormdd`. `MainActivity` está en `android/app/src/main/java/io/github/alexjuvenalh/visormdd/`.
 - Es un proyecto personal de apoyo, no una app oficial de la ANA: el visor (`index.html`) e `instalar.html` lo avisan.
 - Hasta la 1.3.0 se llamaba "Visor AAA - Madre de Dios" y su paquete era `pe.ana.visor`. Para Android la 2.0.0 es otra app y no se instala encima de la vieja: por eso `instalar.html` pide desinstalar la app vieja, sea cual sea su versión.
-- La llave de firma sigue siendo la misma (ver abajo): cambiar el paquete no la cambia.
+- La 2.0.0 también estrenó una llave de firma nueva, con datos neutros (ver abajo). Como el paquete es otro, el cambio de llave no obliga a nadie a nada más: la app vieja se desinstala igual.
 
 ## La llave de firma
 
-- Desde la versión **1.3.0** (15/12/2026) la app se firma con la llave `android/app/visor-aaa-mdd.keystore`, alias `visor-aaa-mdd`.
-- Huella SHA-256 del certificado: `762d3b0581a667ce1dc683a1d4213742ab6c1be6226778068c82e1bb59956995`.
-- Las contraseñas van en `android/keystore.properties`, con `storeFile`, `storePassword`, `keyAlias` y `keyPassword`.
+- Desde la versión **2.0.0** la app se firma con la llave `android/app/visor-hidrico-mdd.keystore`, alias `visor-hidrico-mdd`. Se creó con el script `android/crear-llave-nueva.ps1`.
+- El certificado tiene datos neutros, sin la ANA: `CN=Alex Juvenal H, O=Proyecto personal, L=Madre de Dios, ST=Madre de Dios, C=PE`.
+- Huella SHA-256 del certificado: `5123971d54e4a35f5c4da3070284e3e9ab4841a4bde1a11314c10bd464f54411`.
+- Las contraseñas van en `android/keystore.properties`, con `storeFile`, `storePassword`, `keyAlias` y `keyPassword`. Si faltan `storeFile` o `keyAlias`, `android/app/build.gradle` usa `visor-hidrico-mdd.keystore` y `visor-hidrico-mdd`.
+- La llave anterior, `android/app/visor-aaa-mdd-ANTERIOR.keystore`, era solo de la app abandonada `pe.ana.visor` ("Visor AAA - Madre de Dios", hasta la 1.3.0). No firma ninguna versión de Visor Hídrico MDD.
 - La llave y ese archivo **nunca se suben a git**: están en `.gitignore`.
 
 ### Regla: siempre la misma llave
@@ -27,6 +29,12 @@
 - El 12/10/2026 la carpeta del proyecto se rearmó desde git. Como la llave estaba excluida de git, se perdió: no apareció en esta PC, ni en la .67, ni en ningún respaldo.
 - Por eso la 1.3.0 se firmó con una llave nueva, y `instalar.html` avisaba que quien tuviera la 1.2.1 o una anterior la desinstalara una vez.
 - Ese aviso ya no está: con el paquete nuevo de la 2.0.0, `instalar.html` pide desinstalar la app vieja, de cualquier versión.
+
+### Por qué cambió en la 2.0.0
+
+- El certificado de la llave de la 1.3.0 decía "OU=ANA, O=Autoridad Nacional del Agua", y la app no es oficial.
+- La 2.0.0 tiene otro paquete y todavía no tenía instalaciones: era el único momento en que cambiar de llave no obligaba a nadie a desinstalar.
+- Esa llave quedó guardada como `android/app/visor-aaa-mdd-ANTERIOR.keystore`, solo como recuerdo de la app abandonada `pe.ana.visor`. No se usa más.
 
 ## Cómo publicar una versión nueva
 
@@ -79,7 +87,7 @@ Gradle lee la llave y sus contraseñas de `android/keystore.properties`, así qu
 
 Google Play no instala el AAB tal cual: arma las APK para cada celular y las firma con la "clave de firma de apps". Al crear la primera versión hay que elegir esa clave, y después ya no se puede cambiar libremente.
 
-La recomendación es **subir nuestra llave** (`visor-aaa-mdd`, huella `762d3b0581a6…`) en lugar de dejar que Google cree una nueva. Así la app de Google Play y la APK de la web tienen la misma firma: una puede actualizar a la otra, y nadie tiene que desinstalar para pasar de una a la otra. Si Google creara la llave, la app de Play y la APK de la web no podrían actualizarse entre sí.
+La recomendación es **subir nuestra llave** (`visor-hidrico-mdd`, huella `5123971d54e4…`) en lugar de dejar que Google cree una nueva. Así la app de Google Play y la APK de la web tienen la misma firma: una puede actualizar a la otra, y nadie tiene que desinstalar para pasar de una a la otra. Si Google creara la llave, la app de Play y la APK de la web no podrían actualizarse entre sí.
 
 Pasos en Play Console, al crear la primera versión (por ejemplo, en "Prueba interna" o en "Producción"):
 
@@ -88,13 +96,13 @@ Pasos en Play Console, al crear la primera versión (por ejemplo, en "Prueba int
 3. Corré el comando que muestra Play Console, con nuestra llave y nuestro alias. Es parecido a este:
 
    ```powershell
-   java -jar pepk.jar --keystore=android\app\visor-aaa-mdd.keystore --alias=visor-aaa-mdd --output=$env:TEMP\llave-para-play.zip --include-cert --rsa-aes-encryption --encryption-key-path=encryption_public_key.pem
+   java -jar pepk.jar --keystore=android\app\visor-hidrico-mdd.keystore --alias=visor-hidrico-mdd --output=$env:TEMP\llave-para-play.zip --include-cert --rsa-aes-encryption --encryption-key-path=encryption_public_key.pem
    ```
 
    Pide las contraseñas de la llave: escribilas a mano, no las pongas en archivos ni en mensajes. El zip queda cifrado para Google; guardalo fuera del proyecto y borralo después de subirlo.
 4. Subí el zip en Play Console.
 5. Subí el AAB de `entregas/` a la versión.
-6. Comprobá en "Integridad de la app" > "Firma de apps" que la huella SHA-256 del certificado de la clave de firma de apps sea `76:2D:3B:05:81:A6:67:CE:1D:C6:83:A1:D4:21:37:42:AB:6C:1B:E6:22:67:78:06:8C:82:E1:BB:59:95:69:95`.
+6. Comprobá en "Integridad de la app" > "Firma de apps" que la huella SHA-256 del certificado de la clave de firma de apps sea `51:23:97:1D:54:E4:A3:5F:5C:4D:A3:07:02:84:E3:E9:AB:48:41:A4:BD:E1:A1:13:14:C1:0B:D4:64:F5:44:11`.
 
 Con esta opción, la misma llave es también la "clave de subida" con la que se firman los AAB. Más adelante se puede registrar en Play Console una clave de subida distinta, pero no hace falta.
 

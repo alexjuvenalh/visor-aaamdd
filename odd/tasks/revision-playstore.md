@@ -205,6 +205,13 @@ Review details live in Engram topics visor/security-review-2026-12, visor/reliab
   - Tests: 220/220.
   - The app hash equals version.json for all 4 published layers (no BOM, no CR/LF).
   - Follow-up: a published file with a BOM would be re-downloaded on every start.
+- L10: Phase 3 work up to 9c114e2 was independently verified with no blockers.
+  - The user created the new neutral signing key (cert SHA-256 5123971d54e4a35f5c4da3070284e3e9ab4841a4bde1a11314c10bd464f54411, DN "CN=Alex Juvenal H, O=Proyecto personal, L=Madre de Dios, ST=Madre de Dios, C=PE", file android/app/visor-hidrico-mdd.keystore, alias visor-hidrico-mdd) and backed it up.
+  - T14, pending: re-sign the 2.0.0 APK/AAB with the new key and update the fingerprint everywhere.
+  - Privacy hardening, applying the user's S9 principle (natural persons' document numbers):
+    - mask RUC starting with 15 or 17, which belong to natural persons;
+    - also catch "DOCUMENTO DE IDENTIDAD N° n", "L.E. N° n" and DNI digits written in groups;
+    - add the verifier's permanent regression test scripts/test/privacidad-datos.test.js.
 - L9: Phase 2 was pushed (a0218da) and verified live, with the version.json hashes matching all 4 published layers.
   - The user answered S7.
   - Phase 3 is split into T8-T13, run in waves of two workers to stay under the Anthropic rate limit.

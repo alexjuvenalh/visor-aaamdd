@@ -6,9 +6,10 @@
 
 const zlib = require('node:zlib');
 
-// Certificado con el que se firman todas las versiones desde la 1.3.0.
-// Si cambia, quien tenga la app instalada tiene que desinstalarla: ver android/README.md.
-const HUELLA_OFICIAL = '762d3b0581a667ce1dc683a1d4213742ab6c1be6226778068c82e1bb59956995';
+// Certificado con el que se firman todas las versiones desde la 2.0.0 (llave visor-hidrico-mdd,
+// con datos neutros). Si cambia, quien tenga la app instalada tiene que desinstalarla: ver
+// android/README.md.
+const HUELLA_OFICIAL = '5123971d54e4a35f5c4da3070284e3e9ab4841a4bde1a11314c10bd464f54411';
 // Paquete desde la 2.0.0 (hasta la 1.3.0 era pe.ana.visor). En Google Play no se puede
 // cambiar después de subir el primer AAB.
 const PAQUETE = 'io.github.alexjuvenalh.visormdd';

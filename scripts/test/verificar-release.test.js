@@ -23,9 +23,9 @@ const PAQUETE = 'io.github.alexjuvenalh.visormdd';
 const AAB = 'entregas/visor-hidrico-mdd-1.3.0.aab';
 
 const OK_COMPILADA = 'OK     apk/app-release.apk es la APK compilada';
-const OK_FIRMA = 'OK     firma oficial (v2, huella 762d3b0581a6…)';
+const OK_FIRMA = 'OK     firma oficial (v2, huella 5123971d54e4…)';
 const OK_VERSION = 'OK     versión 1.3.0 (versionCode 8) igual a build.gradle';
-const OK_AAB_FIRMA = `OK     ${AAB} firmado con la llave oficial (huella 762d3b0581a6…)`;
+const OK_AAB_FIRMA = `OK     ${AAB} firmado con la llave oficial (huella 5123971d54e4…)`;
 const OK_AAB = `OK     ${AAB}: paquete ${PAQUETE}, versión 1.3.0 (versionCode 8)`;
 const OK_INSTALAR = 'OK     instalar.html muestra v1.3.0, el SHA-256 de la APK y la huella oficial';
 const OK_INSTALAR_SIN_VERSION = 'OK     instalar.html muestra el SHA-256 de la APK y la huella oficial';
@@ -153,7 +153,7 @@ test('una publicación en orden pasa todas las revisiones y termina con 0', (t) 
         ['aapt2', 'dump', 'badging', apk],
         ['keytool', '-J-Duser.language=en', '-printcert', '-jarfile', aab],
         ['git', 'ls-files', '--', '*.keystore', '*.jks', 'android/keystore.properties'],
-        ['git', 'check-ignore', '-q', 'android/app/visor-aaa-mdd.keystore'],
+        ['git', 'check-ignore', '-q', 'android/app/visor-hidrico-mdd.keystore'],
         ['git', 'check-ignore', '-q', 'android/keystore.properties'],
     ]);
     assert.deepEqual(r.entornos, [{}]);
@@ -173,7 +173,7 @@ test('busca el AAB con la versión de build.gradle: entregas/visor-hidrico-mdd-<
             OK_COMPILADA,
             OK_FIRMA,
             'OK     versión 2.0.0 (versionCode 9) igual a build.gradle',
-            `OK     ${aab} firmado con la llave oficial (huella 762d3b0581a6…)`,
+            `OK     ${aab} firmado con la llave oficial (huella 5123971d54e4…)`,
             `OK     ${aab}: paquete ${PAQUETE}, versión 2.0.0 (versionCode 9)`,
             'OK     instalar.html muestra v2.0.0, el SHA-256 de la APK y la huella oficial',
             OK_LLAVE,
@@ -271,7 +271,7 @@ test('falla si la APK tiene dos firmas, aunque una sea la oficial', (t) => {
         r.salida,
         [
             OK_COMPILADA,
-            'FALLA  la firma no es la oficial (huella 762d3b0581a6…, a702d9d3e30a…); quien tenga la app tendría que desinstalarla',
+            'FALLA  la firma no es la oficial (huella 5123971d54e4…, a702d9d3e30a…); quien tenga la app tendría que desinstalarla',
             OK_VERSION,
             OK_AAB_FIRMA,
             OK_AAB,
@@ -337,7 +337,7 @@ const FIRMAS_AAB = [
     [[OTRA_HUELLA], `FALLA  ${AAB} no está firmado con la llave oficial (huella a702d9d3e30a…)`],
     [
         [HUELLA_OFICIAL, OTRA_HUELLA],
-        `FALLA  ${AAB} no está firmado con la llave oficial (huella 762d3b0581a6…, a702d9d3e30a…)`,
+        `FALLA  ${AAB} no está firmado con la llave oficial (huella 5123971d54e4…, a702d9d3e30a…)`,
     ],
     [[], `FALLA  ${AAB} no está firmado`],
 ];
@@ -422,7 +422,7 @@ test('si el AAB no se puede leer lo informa con el motivo y sigue', (t) => {
 
 test('falla si la llave está en git', (t) => {
     const raiz = prepararRepo(t);
-    const r = verificar(raiz, { enGit: 'android/app/visor-aaa-mdd.keystore\nandroid/keystore.properties\n' });
+    const r = verificar(raiz, { enGit: 'android/app/visor-hidrico-mdd.keystore\nandroid/keystore.properties\n' });
     assert.equal(
         r.salida,
         [
@@ -432,7 +432,7 @@ test('falla si la llave está en git', (t) => {
             OK_AAB_FIRMA,
             OK_AAB,
             OK_INSTALAR,
-            'FALLA  la llave está en git: android/app/visor-aaa-mdd.keystore, android/keystore.properties',
+            'FALLA  la llave está en git: android/app/visor-hidrico-mdd.keystore, android/keystore.properties',
             UN_PROBLEMA,
         ].join('\n'),
     );

@@ -25,7 +25,7 @@ const RAIZ = path.resolve(__dirname, '..');
 const APK = 'apk/app-release.apk';
 const APK_COMPILADA = 'android/app/build/outputs/apk/release/app-release.apk';
 const GRADLE = 'android/app/build.gradle';
-const ARCHIVOS_LLAVE = ['android/app/visor-aaa-mdd.keystore', 'android/keystore.properties'];
+const ARCHIVOS_LLAVE = ['android/app/visor-hidrico-mdd.keystore', 'android/keystore.properties'];
 // El AAB para Google Play, con la versión de build.gradle en el nombre. entregas/ no va a git.
 const rutaAab = (versionName) => `entregas/visor-hidrico-mdd-${versionName}.aab`;
 

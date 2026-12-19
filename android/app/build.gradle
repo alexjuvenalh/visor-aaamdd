@@ -25,9 +25,9 @@ android {
 
     signingConfigs {
         release {
-            storeFile file(keystoreProps.getProperty('storeFile', 'visor-aaa-mdd.keystore'))
+            storeFile file(keystoreProps.getProperty('storeFile', 'visor-hidrico-mdd.keystore'))
             storePassword keystoreProps.getProperty('storePassword', '')
-            keyAlias keystoreProps.getProperty('keyAlias', 'visor-aaa-mdd')
+            keyAlias keystoreProps.getProperty('keyAlias', 'visor-hidrico-mdd')
             keyPassword keystoreProps.getProperty('keyPassword', '')
         }
     }

@@ -48,7 +48,7 @@ test('leerVersionGradle acepta comillas simples y el signo =', () => {
 });
 
 test('abreviar muestra los primeros 12 caracteres de una huella o un checksum', () => {
-    assert.equal(abreviar(HUELLA_OFICIAL), '762d3b0581a6…');
+    assert.equal(abreviar(HUELLA_OFICIAL), '5123971d54e4…');
     assert.equal(abreviar(SHA_APK), '966794bf28c2…');
 });
 
@@ -190,7 +190,7 @@ test('revisarInstalar sin versionName revisa solo el checksum y la huella', () =
     const html = pagina({ version: '1.2.1', huella: OTRA_HUELLA });
     assert.deepEqual(revisarInstalar(html, { versionName: null, sha256Apk: 'f'.repeat(64) }), [
         'el checksum publicado (966794bf28c2…) no coincide con la APK (ffffffffffff…)',
-        'la huella publicada (a702d9d3e30a…) no es la oficial (762d3b0581a6…)',
+        'la huella publicada (a702d9d3e30a…) no es la oficial (5123971d54e4…)',
     ]);
 });
 
@@ -209,6 +209,6 @@ test('revisarInstalar avisa si la huella falta o no es la oficial', () => {
         'no hay huella del certificado (<code id="huella-certificado">)',
     ]);
     assert.deepEqual(revisarInstalar(pagina({ huella: OTRA_HUELLA }), { versionName: '1.3.0', sha256Apk: SHA_APK }), [
-        'la huella publicada (a702d9d3e30a…) no es la oficial (762d3b0581a6…)',
+        'la huella publicada (a702d9d3e30a…) no es la oficial (5123971d54e4…)',
     ]);
 });
