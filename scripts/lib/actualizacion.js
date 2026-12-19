@@ -65,13 +65,36 @@ function redondearCoordenadas(coleccion) {
 }
 
 // Datos personales: ninguna capa publica el número de documento de una persona natural,
-// es decir el DNI, el RUC que empieza con 10, que lleva el DNI adentro, el carné de
+// es decir el DNI (también escrito como "documento de identidad"), la libreta electoral, el
+// RUC que empieza con 10, que lleva el DNI adentro, el RUC 15 y el 17, el carné de
 // extranjería y el pasaporte. El RUC de las empresas (20...) queda.
 const OCULTO = '********';
 
+// "N°", "Nº", "Nro." o ":" opcionales, y cualquier espacio, entre una etiqueta y su número.
+const ANTES_DEL_NUMERO = String.raw`\s*:?\s*(?:N(?:RO|O)?\.?\s*[°º]?\s*:?\s*)?`;
+
+// Los dígitos de un número de documento: seguidos o en partes separadas por puntos o guiones
+// ("12345678", "12.345.678"), o en grupos de tres separados por espacios ("12 345 678").
+// Un número que viene después, separado por un espacio, queda ("DNI 12345678 123 M2").
+const NUMERO_EN_TEXTO = String.raw`(?:\d{1,2}(?:[\s.]\d{3}){2}(?!\d)|\d+(?:[.-]\d+)*)`;
+
 // El número que sigue a "DNI" (también "D.N.I." o "DNIs"; con "N°", "Nº", "Nro." o ":"
-// opcionales y cualquier espacio), con todos sus dígitos aunque los separen puntos o guiones.
-const DNI_EN_TEXTO = /(\bD\.?N\.?I\.?S?\s*:?\s*(?:N(?:RO|O)?\.?\s*[°º]?\s*:?\s*)?)\d+(?:[.-]\d+)*/gi;
+// opcionales y cualquier espacio), con todos sus dígitos aunque los separen puntos, guiones
+// o espacios.
+const DNI_EN_TEXTO = new RegExp(String.raw`(\bD\.?N\.?I\.?S?` + ANTES_DEL_NUMERO + ')' + NUMERO_EN_TEXTO, 'gi');
+
+// El número que sigue a "documento de identidad" (también "documento nacional de identidad",
+// con "(DNI)" o sin él) y a la libreta electoral ("L.E.", "LE" o "libreta electoral"), en
+// mayúsculas o minúsculas y escrito como el del DNI. La etiqueta no puede ser el final de
+// otra palabra ni de una sigla con puntos: "LEY N° 29338", "CALLE 12" y "S.R.L. E. 12" quedan.
+const IDENTIDAD_O_LIBRETA_EN_TEXTO = new RegExp(
+    String.raw`((?<![\p{L}\p{N}.])` +
+        String.raw`(?:DOCUMENTO\s+(?:NACIONAL\s+)?DE\s+IDENTIDAD(?:\s*\(\s*D\.?N\.?I\.?\s*\))?|L(?:\.\s?)?E\.?|LIBRETA\s+ELECTORAL)` +
+        ANTES_DEL_NUMERO +
+        ')' +
+        NUMERO_EN_TEXTO,
+    'giu',
+);
 
 // El número que sigue a "carné de extranjería" (también "carnet" o "carne", con o sin "de"),
 // a "CE" o "C.E." y a "pasaporte", en mayúsculas o minúsculas y con o sin tilde (también
@@ -87,18 +110,20 @@ const CARNE_O_PASAPORTE_EN_TEXTO = new RegExp(
     'giu',
 );
 
-// Un RUC de persona natural dentro de un texto: 11 dígitos seguidos que empiezan con 10.
-const RUC_10_EN_TEXTO = /(?<!\d)10\d{9}(?!\d)/g;
+// Un RUC de persona natural dentro de un texto: 11 dígitos seguidos que empiezan con 10, 15 o 17.
+const RUC_DE_PERSONA_EN_TEXTO = /(?<!\d)1[057]\d{9}(?!\d)/g;
 
-// Cambia por ******** el número que sigue a "DNI", a "carné de extranjería", "CE" o "C.E."
-// y a "pasaporte", y todo RUC 10 de un texto; el resto del texto queda igual. Aplicarla dos
-// veces da lo mismo. Lo que no es texto (null, por ejemplo) se devuelve tal cual.
+// Cambia por ******** el número que sigue a "DNI", a "documento de identidad", a la libreta
+// electoral ("L.E." o "LE"), a "carné de extranjería", "CE" o "C.E." y a "pasaporte", y todo
+// RUC 10, 15 o 17 de un texto; el resto del texto queda igual. Aplicarla dos veces da lo
+// mismo. Lo que no es texto (null, por ejemplo) se devuelve tal cual.
 function ocultarDocumentosEnTexto(texto) {
     if (typeof texto !== 'string') return texto;
     return texto
         .replace(DNI_EN_TEXTO, (_, antes) => antes + OCULTO)
+        .replace(IDENTIDAD_O_LIBRETA_EN_TEXTO, (_, antes) => antes + OCULTO)
         .replace(CARNE_O_PASAPORTE_EN_TEXTO, (_, antes) => antes + OCULTO)
-        .replace(RUC_10_EN_TEXTO, OCULTO);
+        .replace(RUC_DE_PERSONA_EN_TEXTO, OCULTO);
 }
 
 // Un número suelto de 8 dígitos, el largo de un DNI.
@@ -108,17 +133,17 @@ const OCHO_DIGITOS = /(?<!\d)\d{8}(?!\d)/g;
 // "Pasaporte: n"; a veces varios, separados por "/"):
 // oculta lo mismo que ocultarDocumentosEnTexto y, además, todo número de 8 dígitos, que en
 // este campo es un DNI aunque la etiqueta diga otra cosa ("RUC: " con 8 dígitos, o sin
-// etiqueta). El RUC 20 y los demás RUC quedan. Aplicarla dos veces da lo mismo.
+// etiqueta). El RUC 20 queda. Aplicarla dos veces da lo mismo.
 function ocultarDocumentoEnCampo(texto) {
     if (typeof texto !== 'string') return texto;
     return ocultarDocumentosEnTexto(texto).replace(OCHO_DIGITOS, OCULTO);
 }
 
 // Un número de documento de persona natural: un DNI (8 dígitos, o el tipo dice DNI) o un
-// RUC de 11 dígitos que empieza con 10. Se ignoran espacios, puntos y guiones.
+// RUC de 11 dígitos que empieza con 10, 15 o 17. Se ignoran espacios, puntos y guiones.
 function esDocumentoDePersona(tipo, numero) {
     const digitos = String(numero).replace(/[\s.-]/g, '');
-    if (/^\d{8}$/.test(digitos) || /^10\d{9}$/.test(digitos)) return true;
+    if (/^\d{8}$/.test(digitos) || /^1[057]\d{9}$/.test(digitos)) return true;
     return typeof tipo === 'string' && tipo.replace(/[\s.]/g, '').toUpperCase() === 'DNI';
 }
 

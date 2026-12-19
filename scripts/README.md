@@ -96,13 +96,13 @@ La app Android lo usa para tener los datos al día sin una APK nueva: abre con l
 
 ## Datos personales
 
-El visor no publica el número de documento de una persona natural: el DNI, el RUC de 11 dígitos que empieza con 10, que lleva el DNI adentro, el carné de extranjería y el pasaporte. Al preparar cada capa, antes de comparar y de copiar:
+El visor no publica el número de documento de una persona natural: el DNI (también escrito como "documento de identidad"), la libreta electoral, el RUC de 11 dígitos que empieza con 10, que lleva el DNI adentro, el RUC 15 y el 17, el carné de extranjería y el pasaporte. Al preparar cada capa, antes de comparar y de copiar:
 
-- en `uso_temporal`, `numero_documento` queda en `null` si es un DNI (8 dígitos, o `tipo_documento` dice DNI) o un RUC 10;
-- en `resumen` (`uso_temporal`, `faja_hito` y `faja_poligono`), los dígitos del número que sigue a "DNI" (con "N°", "Nº" o ":" opcionales) y los de todo número de 11 dígitos que empieza con 10 se cambian por `********`;
+- en `uso_temporal`, `numero_documento` queda en `null` si es un DNI (8 dígitos, o `tipo_documento` dice DNI) o un RUC 10, 15 o 17;
+- en `resumen` (`uso_temporal`, `faja_hito` y `faja_poligono`), los dígitos del número que sigue a "DNI", a "documento de identidad" (o "documento nacional de identidad") y a la libreta electoral ("L.E.", "LE" o "libreta electoral"), con "N°", "Nº" o ":" opcionales y aunque estén escritos en grupos ("12 345 678" o "12.345.678"), y los de todo número de 11 dígitos que empieza con 10, 15 o 17 se cambian por `********`;
 - en `resumen` también, el número que sigue a "carné de extranjería" (o "carnet", con o sin "de"), a "CE" o "C.E." y a "pasaporte", en mayúsculas o minúsculas y con o sin tilde, se cambia por `********`, aunque tenga letras (el pasaporte de otro país). Un número con la sigla "CE" o "C.E." se oculta aunque la sigla sea otra cosa (por ejemplo, un centro educativo);
 - en `documento` (`rada_fuente`, con la forma "DNI: número", "RUC: número", "Carnet extranjería: número" o "Pasaporte: número"), lo mismo y, además, todo número de 8 dígitos, que es un DNI aunque diga "RUC": queda, por ejemplo, "DNI: ********" o "Pasaporte: ********";
-- el RUC de las empresas (20…) y los demás RUC (17…), los otros números de un resumen (por ejemplo, el de una partida registral), el resto del texto y las demás properties no cambian, y las claves quedan en el mismo orden.
+- el RUC de las empresas (20…), los otros números de un resumen (por ejemplo, el de una partida registral), el resto del texto y las demás properties no cambian, y las claves quedan en el mismo orden.
 
 Aplicarlo dos veces da lo mismo, así que el reporte no muestra esos números como un cambio cada mes. En `uso_temporal` el popup muestra solo el tipo ("Documento: DNI"); en las demás capas, el popup y las descargas KML y SHP muestran el texto con `********`. La búsqueda ya no encuentra esos números.
 

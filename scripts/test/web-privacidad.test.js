@@ -69,7 +69,7 @@ const SECCIONES = {
     ],
     capas: [
         'información pública de la ANA',
-        'Los números de documento de personas naturales (DNI, RUC 10, carné de extranjería y pasaporte) se ocultan y se ven como "********"',
+        'Los números de documento de personas naturales (DNI, libreta electoral, RUC 10, 15 y 17, carné de extranjería y pasaporte) se ocultan y se ven como "********"',
         'Los RUC de empresas se muestran',
     ],
     menores: ['no está dirigido a niños'],

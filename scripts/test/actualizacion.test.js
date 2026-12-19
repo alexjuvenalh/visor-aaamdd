@@ -681,6 +681,44 @@ test('ocultarDocumentosEnTexto cambia por ******** el número de carné de extra
     }
 });
 
+test('ocultarDocumentosEnTexto cambia por ******** el RUC 15 y 17, el número que sigue a "DOCUMENTO DE IDENTIDAD" y a "L.E." o "LE", y el DNI escrito en grupos', () => {
+    const casos = [
+        // El RUC 15 y el 17, como el 10, son de personas naturales.
+        ['CON RUC N° 15123456789 Y', 'CON RUC N° ******** Y'],
+        ['RUC: 17123456789/RUC: 15987654321', 'RUC: ********/RUC: ********'],
+        // El número que sigue a "documento de identidad" (también "documento nacional de identidad").
+        ['IDENTIFICADO CON DOCUMENTO DE IDENTIDAD N° 12345678, EL USO', 'IDENTIFICADO CON DOCUMENTO DE IDENTIDAD N° ********, EL USO'],
+        ['documento de identidad nº 12345678', 'documento de identidad nº ********'],
+        ['DOCUMENTO DE IDENTIDAD 12345678', 'DOCUMENTO DE IDENTIDAD ********'],
+        ['DOCUMENTO NACIONAL DE IDENTIDAD (DNI) N° 12345678', 'DOCUMENTO NACIONAL DE IDENTIDAD (DNI) N° ********'],
+        // La libreta electoral: "L.E.", "LE" o "libreta electoral".
+        ['CON L.E. N° 12345678 Y', 'CON L.E. N° ******** Y'],
+        ['CON LE N° 1234567.', 'CON LE N° ********.'],
+        ['LE 12345678', 'LE ********'],
+        ['l.e.: 12345678', 'l.e.: ********'],
+        ['L. E. Nº 12.345.678', 'L. E. Nº ********'],
+        ['LIBRETA ELECTORAL N° 12345678', 'LIBRETA ELECTORAL N° ********'],
+        // Los dígitos del DNI escritos en grupos, con espacios o puntos.
+        ['CON DNI N° 12 345 678, EL USO', 'CON DNI N° ********, EL USO'],
+        ['DNI 1 234 567 Y', 'DNI ******** Y'],
+        ['DNI: 12.345.678', 'DNI: ********'],
+        ['DOCUMENTO DE IDENTIDAD N° 12 345 678', 'DOCUMENTO DE IDENTIDAD N° ********'],
+        ['L.E. 12 345 678', 'L.E. ********'],
+        // Quedan igual: el RUC de una empresa, los demás números y las palabras con "LE".
+        ['CON DNI N° 12345678 123 M2', 'CON DNI N° ******** 123 M2'],
+        ['CON RUC N° 20123456789', 'CON RUC N° 20123456789'],
+        ['CUT 151234567890, 171234567890 M2, 16123456789', 'CUT 151234567890, 171234567890 M2, 16123456789'],
+        ['LEY N° 29338, CALLE 12, VALLE 3, SE LE OTORGA 2 HA', 'LEY N° 29338, CALLE 12, VALLE 3, SE LE OTORGA 2 HA'],
+        ['S.R.L. E. 12', 'S.R.L. E. 12'],
+        ['DOCUMENTO DE IDENTIDAD VIGENTE', 'DOCUMENTO DE IDENTIDAD VIGENTE'],
+        ['PREDIO CON PARTIDA REGISTRAL Nº 11223344', 'PREDIO CON PARTIDA REGISTRAL Nº 11223344'],
+    ];
+    for (const [texto, esperado] of casos) {
+        assert.equal(ocultarDocumentosEnTexto(texto), esperado, texto);
+        assert.equal(ocultarDocumentosEnTexto(esperado), esperado, `${texto}: aplicarla dos veces da lo mismo`);
+    }
+});
+
 test('las capas publicadas no tienen números de DNI, RUC 10, carné de extranjería ni pasaporte', () => {
     const dir = path.join(__dirname, '..', '..', 'visor', 'geojson');
     for (const capa of CAPAS) {
@@ -697,7 +735,7 @@ function rada(id, documento) {
     return punto(id, -69.123456, -12.654321, { usuario: 'USUARIO DE PRUEBA', documento, uso: 'Minero', archivo: '59-RA-0232-2004-02' });
 }
 
-test('ocultarDocumentos cambia por ******** los números de DNI y de RUC 10 del documento de RADA; el RUC 20 y lo demás quedan igual', () => {
+test('ocultarDocumentos cambia por ******** los números de DNI y de RUC 10, 15 y 17 del documento de RADA; el RUC 20 y lo demás quedan igual', () => {
     const documentos = [
         ['DNI: 12345678', 'DNI: ********'],
         ['RUC: 10123456789', 'RUC: ********'],
@@ -707,9 +745,11 @@ test('ocultarDocumentos cambia por ******** los números de DNI y de RUC 10 del 
         // En el documento, un número de 8 dígitos es un DNI aunque la etiqueta diga otra cosa.
         ['RUC: 12345678', 'RUC: ********'],
         [': 12345678', ': ********'],
-        // Quedan igual: el RUC de una empresa, los otros RUC y lo que no tiene número.
+        // El RUC 15 y el 17 también son de personas naturales.
+        ['RUC: 17123456789', 'RUC: ********'],
+        ['RUC: 15123456789', 'RUC: ********'],
+        // Quedan igual: el RUC de una empresa y lo que no tiene número.
         ['RUC: 20123456789', 'RUC: 20123456789'],
-        ['RUC: 17123456789', 'RUC: 17123456789'],
         ['RUC: Organización Comunal', 'RUC: Organización Comunal'],
         [null, null],
     ];
@@ -806,4 +846,27 @@ test('prepararCapa publica uso_temporal como antes: redondeado, numero_documento
         ].map(redondeado),
     );
     assert.equal(JSON.stringify(prepararCapa(entrada)), JSON.stringify(esperada));
+});
+
+test('ocultarDocumentos oculta el RUC 15 y 17, la libreta electoral, el documento de identidad y el DNI en grupos en numero_documento, documento y todo resumen; el RUC 20 queda', () => {
+    // Las capas como las exporta producción o (ocultos) como se publican.
+    const capa = (ocultos) => {
+        const n = (numero) => (ocultos ? '********' : numero);
+        return coleccion([
+            uso(1, 'RUC', ocultos ? null : '15123456789', `OTORGAR A JUAN PEREZ, CON RUC N° ${n('15123456789')}, EL USO TEMPORAL`),
+            uso(2, 'RUC', ocultos ? null : '17123456789', `OTORGAR A LUIS DIAZ, CON L.E. N° ${n('12345678')}`),
+            uso(3, 'RUC', '20123456789', 'OTORGAR A MINERA S.A.C., CON RUC N° 20123456789'),
+            rada(4, `RUC: ${n('17123456789')}`),
+            rada(5, `RUC: ${n('15123456789')}/RUC: 20123456789`),
+            hito(6, `SOLICITADO POR ANA SILVA, CON DOCUMENTO DE IDENTIDAD N° ${n('12345678')}, LA DELIMITACION`),
+            faja(7, `A FAVOR DE LUIS DIAZ, CON DNI N° ${n('12 345 678')}, Y DE MINERA S.A.C., CON RUC N° 20123456789`),
+        ]);
+    };
+    const entrada = capa(false);
+    const original = JSON.stringify(entrada);
+    const oculta = ocultarDocumentos(entrada);
+    assert.equal(JSON.stringify(entrada), original, 'no modifica la colección recibida');
+    // Como texto, para comparar también el orden de las claves y la geometría.
+    assert.equal(JSON.stringify(oculta), JSON.stringify(capa(true)));
+    assert.equal(JSON.stringify(ocultarDocumentos(oculta)), JSON.stringify(oculta), 'aplicarla dos veces da lo mismo');
 });
