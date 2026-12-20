@@ -1,5 +1,5 @@
 {
-  "generado": "2026-12-19T19:25:19.029Z",
+  "generado": "2026-12-19T20:45:29.504Z",
   "archivos": {
     "faja_poligono.json": {
       "sha256": "0fda14b704b0c05a9fce115f94b8b952fd8a9a6820164ed5ca2ffffc4023df32",
@@ -17,8 +17,8 @@
       "features": 133
     },
     "rada_fuente.json": {
-      "sha256": "501d7d03cd250aa03e5703ff3dac4bfdf36a484efec04d69baeaae0070068a04",
-      "bytes": 3298287,
+      "sha256": "27fafa29c8b6c6dd18291e7cfea84f364328127883923e3f7c9ac666a2b9a43c",
+      "bytes": 3298288,
       "features": 2858
     }
   }
