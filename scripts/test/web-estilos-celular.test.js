@@ -166,7 +166,7 @@ test('estilos.css carga primero y celular.css al final: nada pisa el diseño de 
         ['css/computadora.css', 'screen and (min-width: 1200px)'],
         ['css/celular.css', null],
     ]);
-    const hrefs = enlaces.map((e) => /\shref="([^"]*)"/.exec(e)[1]);
+    const hrefs = enlaces.map((e) => /\shref="([^"]*)"/.exec(e)[1].split('?')[0]);
     assert.ok(hrefs.indexOf('leaflet/leaflet.css') < hrefs.findIndex((h) => h.startsWith('css/')), 'Leaflet sigue antes que el CSS propio');
 });
 

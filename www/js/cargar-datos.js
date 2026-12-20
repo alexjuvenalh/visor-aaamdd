@@ -59,6 +59,7 @@
     var CACHE_DATOS = 'visor-datos';
     var ESPERA_VERSION_MS = 10000;   // version.json de GitHub
     var ESPERA_ARCHIVO_MS = 120000;  // cada capa que se baja de GitHub
+    var ESPERA_REVALIDAR_MS = 30000; // reintento único de una capa servida desde la caché de sw.js (web)
 
     var PRINCIPALES = Object.create(null);
     PRIMARY_FILES.forEach(function (f) { PRINCIPALES[f.name] = f; });
@@ -97,10 +98,33 @@
             var deCache = !esApp() && r.headers.get('X-Visor-Origen') === 'cache';
             return r.json().then(function (datos) {
                 if (!esColeccion(datos)) throw new Error('no es una FeatureCollection');
-                if (deCache) avisarDatosDeCache(file); else quitarCapaDeCache(file);
+                if (deCache) {
+                    avisarDatosDeCache(file);
+                    programarRevalidacion(file);
+                } else {
+                    quitarCapaDeCache(file);
+                }
                 return datos;
             });
         });
+    }
+
+    // Una capa servida desde la caché de sw.js (sin conexión, o la red tardó demasiado) se
+    // vuelve a pedir una sola vez, más tarde: si para entonces llega fresca (sin
+    // X-Visor-Origen: cache), actualiza los datos ya cargados y sale del aviso "Sin
+    // conexión". Si sigue viniendo de la caché o falla, no se repite sola: Datos.cargar
+    // sigue devolviendo lo que ya cargó (su promesa no cambia).
+    function programarRevalidacion(file) {
+        setTimeout(function () {
+            fetch(file.url).then(function (r) {
+                if (!r.ok || r.headers.get('X-Visor-Origen') === 'cache') return;
+                return r.json().then(function (datos) {
+                    if (!esColeccion(datos)) return;
+                    guardarGlobal(file, datos);
+                    quitarCapaDeCache(file);
+                });
+            }).catch(function () {});
+        }, ESPERA_REVALIDAR_MS);
     }
 
     // Texto de una url con límite de tiempo: pasados `ms`, el AbortController corta el
@@ -371,23 +395,27 @@
     }
 
     // Una capa se sirvió desde la caché (sin conexión, o la red tardó demasiado): se suma
-    // al aviso, que nombra todas las que están así.
+    // al aviso, que nombra todas las que están así. Si el usuario ya lo cerró, solo se
+    // vuelve a mostrar por una capa NUEVA (nunca por una que ya estaba en la lista).
     function avisarDatosDeCache(file) {
-        if (capasDeCache.indexOf(file) < 0) {
+        var esNueva = capasDeCache.indexOf(file) < 0;
+        if (esNueva) {
             capasDeCache.push(file);
             capasDeCache.sort(function (a, b) { return PRIMARY_FILES.indexOf(a) - PRIMARY_FILES.indexOf(b); });
         }
-        mostrarAvisoDatosCache();
+        if (esNueva || document.getElementById(AVISO_CACHE_ID)) mostrarAvisoDatosCache();
     }
 
-    // Una capa que estaba en el aviso ahora llegó fresca de la red: sale del aviso, que se
-    // quita si ya no queda ninguna.
+    // Una capa que estaba en el aviso ahora llegó fresca de la red: sale de la lista. Si ya
+    // no queda ninguna, el aviso se quita (esté abierto o no). Si quedan otras, el aviso se
+    // actualiza solo si sigue abierto: si el usuario ya lo cerró, no se recrea por esto
+    // (ninguna capa NUEVA se sirvió desde la caché, solo se redujo la lista).
     function quitarCapaDeCache(file) {
         var i = capasDeCache.indexOf(file);
         if (i < 0) return;
         capasDeCache.splice(i, 1);
-        if (capasDeCache.length > 0) mostrarAvisoDatosCache();
-        else quitarAvisoDatosCache();
+        if (capasDeCache.length === 0) { quitarAvisoDatosCache(); return; }
+        if (document.getElementById(AVISO_CACHE_ID)) mostrarAvisoDatosCache();
     }
 
     // Vuelve a pedir solo las capas que fallaron. Si cargan, recarga el visor para que el

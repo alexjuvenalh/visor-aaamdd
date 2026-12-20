@@ -470,6 +470,46 @@ test('App: el encabezado X-Visor-Origen: cache no muestra ningún aviso (el avis
     assert.equal(aviso(e), null);
 });
 
+const ESPERA_REVALIDAR_MS = 30000;
+
+test('Web: cerrado el aviso de datos guardados, no se recrea si una capa sale de la lista sin que entre una NUEVA', async () => {
+    const e = await arrancarWeb({
+        encabezados: {
+            [local('faja_hito')]: { 'X-Visor-Origen': 'cache' },
+            [local('faja_poligono')]: { 'X-Visor-Origen': 'cache' },
+        },
+    });
+    await e.s.Datos.cargar('faja_hito');
+    await e.s.Datos.cargar('faja_poligono');
+    const caja = avisoCache(e);
+    assert.ok(caja, 'se muestra con las dos capas');
+    botonCon(caja, 'Cerrar').click();
+    assert.equal(avisoCache(e), null, 'cerrado por el usuario');
+
+    // La red vuelve para los hitos (ya no sirve la copia guardada), pero ninguna capa
+    // NUEVA se sirvió desde la caché: solo una de las dos que ya estaban deja de estarlo.
+    delete e.red.encabezados[local('faja_hito')];
+    e.relojes.vencer(ESPERA_REVALIDAR_MS);
+    await hasta(() => e.red.pedidosA(local('faja_hito')).length > 1);
+    await calma();
+
+    assert.equal(avisoCache(e), null, 'no se recrea: ninguna capa nueva se sirvió desde la caché');
+});
+
+test('Web: una capa servida desde la caché que luego llega fresca sale del aviso; si era la única, el aviso desaparece', async () => {
+    const e = await arrancarWeb({ encabezados: { [local('faja_hito')]: { 'X-Visor-Origen': 'cache' } } });
+    await e.s.Datos.cargar('faja_hito');
+    assert.ok(avisoCache(e), 'primero se sirve desde la caché y se avisa');
+
+    delete e.red.encabezados[local('faja_hito')];
+    e.red.rutas[local('faja_hito')] = datos('faja_hito', 9, 'fresco'); // ya hay datos nuevos en la red
+    e.relojes.vencer(ESPERA_REVALIDAR_MS);
+    await hasta(() => avisoCache(e) === null);
+
+    assert.equal(e.s.AppState.data.faja_hito.features.length, 9, 'los datos ya cargados se actualizan con lo que llegó fresco');
+    assert.equal(e.s.Datos.cargado('faja_hito'), true);
+});
+
 // --- Reintentar (como antes) ---------------------------------------------------
 
 // Arranca en la web, pide los hitos con la red caída y espera el aviso.

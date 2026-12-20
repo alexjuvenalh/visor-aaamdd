@@ -449,8 +449,8 @@ test('un css o js con otro ?v= se pide a la red y reemplaza la copia de la versi
 
 // --- leaflet/* e imágenes sin ?v=: primero la red, con límite de tiempo ---------------
 
-test('leaflet/* e imágenes sin ?v= (no cambian de nombre): con conexión siempre la red, nunca una copia vieja', async () => {
-    for (const ruta of ['/leaflet/leaflet.js', '/imagenes/favicon.png', '/js/coordenadas.js']) {
+test('leaflet/* y js sin ?v= (no cambian de nombre): con conexión siempre la red, nunca una copia vieja', async () => {
+    for (const ruta of ['/leaflet/leaflet.js', '/js/coordenadas.js']) {
         const sw = nuevoSw();
         sw.poner(ruta, 'v1');
         assert.equal((await sw.abrir(ruta)).texto, 'v1', `${ruta}: la primera vez, de la red`);
@@ -502,6 +502,36 @@ test('leaflet/* e imágenes sin ?v=: si la red tarda y no hay copia guardada, si
     const r = await p.respuesta;
     assert.equal(await r.text(), 'v1');
     await p.fondo;
+});
+
+// --- imagenes/*: siempre stale-while-revalidate, tenga o no ?v= -----------------------
+
+test('imagenes/*: la copia guardada al instante y, de fondo, la de la red, tenga o no ?v= (las fotos casi no cambian; los íconos usan otro nombre)', async () => {
+    for (const ruta of ['/imagenes/favicon.png', '/imagenes/icono-192.png?v=3']) {
+        const sw = nuevoSw();
+        sw.poner(ruta, 'v1');
+        assert.equal((await sw.abrir(ruta)).texto, 'v1', `${ruta}: la primera vez, de la red`);
+        sw.poner(ruta, 'v2');
+        assert.equal((await sw.abrir(ruta)).texto, 'v1', `${ruta}: la copia guardada al instante`);
+        assert.equal(await sw.caches.texto(ruta), 'v2', `${ruta}: actualizada de fondo`);
+        assert.equal((await sw.abrir(ruta)).texto, 'v2', `${ruta}: la próxima vez, la nueva`);
+        sw.red.sinConexion = true;
+        assert.equal((await sw.abrir(ruta)).texto, 'v2', `${ruta}: sin conexión`);
+    }
+});
+
+// --- El temporizador del límite de tiempo se limpia en todos los casos ----------------
+
+test('si la red falla antes de vencer el límite de tiempo (y no hay copia guardada), el temporizador se limpia igual', async () => {
+    const sw = nuevoSw();
+    const ruta = '/leaflet/jszip.min.js'; // nunca se abrió: sin copia guardada
+    sw.red.manuales.add(absoluta(ruta));
+    const p = sw.pedir(ruta);
+    assert.deepEqual(sw.reloj.activos(), [4000], 'el límite arranca con el pedido');
+    sw.red.fallar(ruta);
+    await assert.rejects(p.respuesta, TypeError);
+    await p.fondo;
+    assert.deepEqual(sw.reloj.activos(), [], 'el temporizador se limpió al rechazar la red, no solo al vencer el límite');
 });
 
 // --- Datos: primero la red -----------------------------------------------------------

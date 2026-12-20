@@ -8,13 +8,16 @@
  *   esperando a la red de fondo; si no hay copia, sigue esperando a la red. Sin
  *   conexión, la última copia. Una respuesta 5xx también cae a la copia guardada, si
  *   hay una. Con conexión siempre llega lo publicado.
- * - css/, js/, jsmapa/, leaflet/ e imagenes/ con ?v= (versionados): la copia guardada
- *   al instante y, de fondo, la de la red (no-cache) para la próxima vez
- *   (stale-while-revalidate). index.html los pide con ?v=N: al subir N se piden de
- *   nuevo y queda solo la copia nueva.
- * - Los mismos tipos de archivo SIN ?v= (por ejemplo leaflet/*.js, que no cambian de
- *   nombre): primero la red, con un límite de TIEMPO_ESTATICO_MS y la misma caída a la
- *   copia guardada que las páginas (sin el caso 5xx).
+ * - css/, js/, jsmapa/, leaflet/ con ?v= (versionados): la copia guardada al instante y,
+ *   de fondo, la de la red (no-cache) para la próxima vez (stale-while-revalidate).
+ *   index.html los pide con ?v=N: al subir N se piden de nuevo y queda solo la copia
+ *   nueva.
+ * - imagenes/ (con ?v= o sin él): siempre la copia guardada al instante y, de fondo, la
+ *   de la red (stale-while-revalidate). Las fotos casi nunca cambian y los íconos están
+ *   versionados por su propio nombre de archivo.
+ * - Los demás archivos estáticos SIN ?v= (por ejemplo leaflet/*.js, si se piden sin la
+ *   versión que agrega index.html): primero la red, con un límite de TIEMPO_ESTATICO_MS
+ *   y la misma caída a la copia guardada que las páginas (sin el caso 5xx).
  * - Datos (visor/geojson/*.json): primero la red (no-cache), con un límite de
  *   TIEMPO_DATOS_MS y la misma caída a la copia guardada. Una respuesta servida desde
  *   la caché lleva el encabezado X-Visor-Origen: cache, que js/cargar-datos.js usa
@@ -30,7 +33,7 @@
  */
 'use strict';
 
-const VERSION = 2;
+const VERSION = 3;
 const PREFIJO = 'visor-pwa-';
 const CACHE = PREFIJO + 'v' + VERSION;
 
@@ -71,7 +74,12 @@ function estrategia(request) {
     if (ruta === null || APK.test(ruta)) return null;
     if (request.mode === 'navigate' || PAGINAS.indexOf(ruta) !== -1) return 'pagina';
     if (DATOS.test(ruta)) return 'datos';
-    if (ESTATICOS.test(ruta)) return url.searchParams.has('v') ? 'estatico-version' : 'estatico-red';
+    if (ESTATICOS.test(ruta)) {
+        // Las imágenes son siempre stale-while-revalidate, tengan o no ?v=: casi nunca
+        // cambian y, si lo hacen, los íconos usan otro nombre de archivo.
+        if (/^imagenes\//.test(ruta) || url.searchParams.has('v')) return 'estatico-version';
+        return 'estatico-red';
+    }
     return null;
 }
 
@@ -165,8 +173,8 @@ function redConLimite(request, ms, opciones, con5xx, marcarCache) {
         reloj = setTimeout(function () { resolve(LIMITE); }, ms);
     });
     const respuesta = Promise.race([red, limite])
+        .finally(function () { clearTimeout(reloj); })
         .then(function (resultado) {
-            clearTimeout(reloj);
             if (resultado !== LIMITE) return resultado;
             return copiaDeRespaldo(request).then(function (copia) {
                 if (!copia) return red; // sin copia: se sigue esperando a la red
