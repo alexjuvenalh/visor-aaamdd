@@ -870,3 +870,169 @@ test('ocultarDocumentos oculta el RUC 15 y 17, la libreta electoral, el document
     assert.equal(JSON.stringify(oculta), JSON.stringify(capa(true)));
     assert.equal(JSON.stringify(ocultarDocumentos(oculta)), JSON.stringify(oculta), 'aplicarla dos veces da lo mismo');
 });
+
+test('ocultarDocumentos deja en null el número del carné de extranjería, el pasaporte y la libreta electoral, tenga el largo y las letras que tenga; el RUC 20 queda', () => {
+    // tipo_documento y numero_documento como los exporta producción.
+    const documentos = [
+        ['CE', '001234567'],
+        ['C.E.', '1234567890123'],
+        ['c. e.', 'X12345'],
+        ['CARNET DE EXTRANJERIA', '000123456'],
+        ['Carné de Extranjería', '123456'],
+        // La tilde también puede venir como un carácter aparte (la letra y después el acento).
+        ['CARNE\u0301 DE EXTRANJERI\u0301A', 'AB-1234'],
+        ['CARNET EXTRANJERÍA', 123456789],
+        ['PASAPORTE', 'FP123456'],
+        ['Pasaporte', 'C01X00T47-2'],
+        ['LIBRETA ELECTORAL', '1234567'],
+        ['L.E.', '123456789'],
+        ['LE', '12345'],
+        ['DOCUMENTO NACIONAL DE IDENTIDAD', '1234567'],
+    ];
+    const empresa = uso(20, 'RUC', '20123456789', 'OTORGAR A MINERA S.A.C., CON RUC N° 20123456789');
+    const entrada = coleccion([...documentos.map(([tipo, numero], i) => uso(i + 1, tipo, numero, null)), empresa]);
+    const original = JSON.stringify(entrada);
+    const oculta = ocultarDocumentos(entrada);
+    assert.equal(JSON.stringify(entrada), original, 'no modifica la colección recibida');
+    const esperada = coleccion([...documentos.map(([tipo], i) => uso(i + 1, tipo, null, null)), empresa]);
+    // Como texto, para comparar también el orden de las claves.
+    assert.equal(JSON.stringify(oculta), JSON.stringify(esperada));
+    assert.equal(JSON.stringify(ocultarDocumentos(oculta)), JSON.stringify(oculta), 'aplicarla dos veces da lo mismo');
+});
+
+test('ocultarDocumentosEnTexto cambia por ******** todos los números de una lista que sigue a una sola etiqueta; una cantidad con su unidad, el RUC 20 y lo que sigue a otra palabra quedan', () => {
+    const casos = [
+        // Una lista separada por "y", "," o "/", con "N°" opcional delante de cada número.
+        ['CON DNI N° 12345678 Y 87654321, EL USO', 'CON DNI N° ******** Y ********, EL USO'],
+        ['con dni nº 12345678 y 87654321', 'con dni nº ******** y ********'],
+        ['CON DNIS N° 12345678, 87654321 Y N° 11223344, EL USO', 'CON DNIS N° ********, ******** Y N° ********, EL USO'],
+        ['DNI 12345678 / 87654321', 'DNI ******** / ********'],
+        ['DNI: 12345678/87654321,11223344', 'DNI: ********/********,********'],
+        ['D.N.I. N° 12.345.678, 8 765 432 Y Nº 1234567.', 'D.N.I. N° ********, ******** Y Nº ********.'],
+        // Si el primero ya estaba oculto, los que siguen también se ocultan.
+        ['DNI N° ******** Y 87654321', 'DNI N° ******** Y ********'],
+        // Lo mismo después de las demás etiquetas.
+        ['CON DOCUMENTO DE IDENTIDAD N° 12345678 Y 87654321', 'CON DOCUMENTO DE IDENTIDAD N° ******** Y ********'],
+        ['L.E. N° 12345678, 87654321', 'L.E. N° ********, ********'],
+        ['CON CARNET DE EXTRANJERIA N° 001234567 Y 007654321', 'CON CARNET DE EXTRANJERIA N° ******** Y ********'],
+        ['PASAPORTE N° FP123456 / C01X00T47-2', 'PASAPORTE N° ******** / ********'],
+        // Quedan igual: una cantidad con su unidad, el RUC de una empresa y lo que sigue a otra palabra.
+        ['CON DNI N° 12345678 123 M2', 'CON DNI N° ******** 123 M2'],
+        ['CON DNI N° 12345678, 2 HA', 'CON DNI N° ********, 2 HA'],
+        ['CON DNI N° 12345678 Y 2,5 HA', 'CON DNI N° ******** Y 2,5 HA'],
+        ['CON DNI N° 12345678, 12 345 678 M2', 'CON DNI N° ********, 12 345 678 M2'],
+        ['CON DNI N° 12345678 Y 87654321, 1500.50 M2 Y 3 HAS', 'CON DNI N° ******** Y ********, 1500.50 M2 Y 3 HAS'],
+        ['CON DNI N° 12345678 Y 20123456789', 'CON DNI N° ******** Y 20123456789'],
+        ['CON DNI N° 12345678 Y RUC N° 20123456789', 'CON DNI N° ******** Y RUC N° 20123456789'],
+        ['CON DNI N° 12345678, CUT 12345-2021', 'CON DNI N° ********, CUT 12345-2021'],
+        ['CON DNI N° 12345678, PARTIDA REGISTRAL Nº 11223344', 'CON DNI N° ********, PARTIDA REGISTRAL Nº 11223344'],
+        ['CON DNI N° 12345678. 2. OTORGAR', 'CON DNI N° ********. 2. OTORGAR'],
+        ['CON PASAPORTE N° FP123456 Y 2 HA', 'CON PASAPORTE N° ******** Y 2 HA'],
+    ];
+    for (const [texto, esperado] of casos) {
+        assert.equal(ocultarDocumentosEnTexto(texto), esperado, texto);
+        assert.equal(ocultarDocumentosEnTexto(esperado), esperado, `${texto}: aplicarla dos veces da lo mismo`);
+    }
+});
+
+test('ocultarDocumentos oculta en el documento de RADA todo número de 7 u 8 dígitos, diga lo que diga la etiqueta; el RUC 20 queda, también con un dígito de menos o de más', () => {
+    const documentos = [
+        // Un DNI que perdió el cero inicial: no puede ser un RUC, que tiene 11 dígitos.
+        ['RUC: 1234567', 'RUC: ********'],
+        [': 1234567/RUC: 20123456789', ': ********/RUC: 20123456789'],
+        ['RUC: 12345678', 'RUC: ********'],
+        // Quedan igual: el RUC de una empresa, aunque le falte o le sobre un dígito.
+        ['RUC: 20123456789', 'RUC: 20123456789'],
+        ['RUC: 2012345678', 'RUC: 2012345678'],
+        ['RUC: 220123456789', 'RUC: 220123456789'],
+    ];
+    const entrada = coleccion(documentos.map(([documento], i) => rada(i + 1, documento)));
+    const original = JSON.stringify(entrada);
+    const oculta = ocultarDocumentos(entrada);
+    assert.equal(JSON.stringify(entrada), original, 'no modifica la colección recibida');
+    const esperada = coleccion(documentos.map(([, documento], i) => rada(i + 1, documento)));
+    // Como texto, para comparar también el orden de las claves y la geometría.
+    assert.equal(JSON.stringify(oculta), JSON.stringify(esperada));
+    assert.equal(JSON.stringify(ocultarDocumentos(oculta)), JSON.stringify(oculta), 'aplicarla dos veces da lo mismo');
+});
+
+function comprobarTextos(casos) {
+    for (const [texto, esperado] of casos) {
+        assert.equal(ocultarDocumentosEnTexto(texto), esperado, texto);
+        assert.equal(ocultarDocumentosEnTexto(esperado), esperado, `${texto}: aplicarla dos veces da lo mismo`);
+    }
+}
+
+test('ocultarDocumentosEnTexto cambia por ******** el número que sigue a "identificado con" o "identificada con", con "N°" o sin él; una cantidad con su unidad, el RUC 20 y lo que no es un número quedan', () => {
+    comprobarTextos([
+        [
+            'SOLICITADO POR JUAN PEREZ, IDENTIFICADO CON N° 12345678, LA DELIMITACION',
+            'SOLICITADO POR JUAN PEREZ, IDENTIFICADO CON N° ********, LA DELIMITACION',
+        ],
+        ['OTORGAR A ANA ROJAS, IDENTIFICADA CON Nº 1234567.', 'OTORGAR A ANA ROJAS, IDENTIFICADA CON Nº ********.'],
+        ['identificada con 12.345.678', 'identificada con ********'],
+        ['IDENTIFICADOS CON N° 12345678 Y 87654321', 'IDENTIFICADOS CON N° ******** Y ********'],
+        ['IDENTIFICADAS CON NRO.: 12 345 678', 'IDENTIFICADAS CON NRO.: ********'],
+        // Si dice el documento, lo oculta su etiqueta.
+        ['IDENTIFICADA CON DNI 12345678', 'IDENTIFICADA CON DNI ********'],
+        // Quedan igual: una cantidad con su unidad, el RUC de una empresa y lo que no es un número.
+        ['IDENTIFICADO CON N° 12345678 123 M2', 'IDENTIFICADO CON N° ******** 123 M2'],
+        ['MINERA S.A.C., IDENTIFICADA CON RUC N° 20123456789', 'MINERA S.A.C., IDENTIFICADA CON RUC N° 20123456789'],
+        ['MINERA S.A.C., IDENTIFICADA CON N° 20123456789', 'MINERA S.A.C., IDENTIFICADA CON N° 20123456789'],
+        ['MINERA S.A.C., IDENTIFICADA CON N° 20-12345678-9', 'MINERA S.A.C., IDENTIFICADA CON N° 20-12345678-9'],
+        ['PREDIO IDENTIFICADO CON PARTIDA REGISTRAL Nº 11223344', 'PREDIO IDENTIFICADO CON PARTIDA REGISTRAL Nº 11223344'],
+    ]);
+});
+
+test('ocultarDocumentosEnTexto cambia por ******** el número que sigue a "DNI" con un guion ("DNI-12345678"); una cantidad con su unidad y el RUC 20 quedan', () => {
+    comprobarTextos([
+        ['CON DNI-12345678, EL USO', 'CON DNI-********, EL USO'],
+        ['con dni - 1234567.', 'con dni - ********.'],
+        ['D.N.I.-12.345.678', 'D.N.I.-********'],
+        ['DNI N°-12345678', 'DNI N°-********'],
+        ['CON DNI-12345678 Y 87654321', 'CON DNI-******** Y ********'],
+        // Quedan igual: una cantidad con su unidad, el RUC de una empresa y lo que no tiene número.
+        ['CON DNI-12345678 123 M2', 'CON DNI-******** 123 M2'],
+        ['CON DNI-12345678 Y RUC N° 20123456789', 'CON DNI-******** Y RUC N° 20123456789'],
+        ['DNI-RENIEC', 'DNI-RENIEC'],
+    ]);
+});
+
+test('ocultarDocumentosEnTexto cambia por ******** el número que sigue a "DNI #"; una cantidad con su unidad y el RUC 20 quedan', () => {
+    comprobarTextos([
+        ['CON DNI #12345678, EL USO', 'CON DNI #********, EL USO'],
+        ['dni#1234567.', 'dni#********.'],
+        ['D.N.I. # 12 345 678', 'D.N.I. # ********'],
+        ['DNI N° #12345678', 'DNI N° #********'],
+        ['CON DNI #12345678 Y 87654321', 'CON DNI #******** Y ********'],
+        // Quedan igual: una cantidad con su unidad, el RUC de una empresa y un "#" sin "DNI".
+        ['CON DNI #12345678 123 M2', 'CON DNI #******** 123 M2'],
+        ['CON DNI #12345678 Y RUC N° 20123456789', 'CON DNI #******** Y RUC N° 20123456789'],
+        ['LOTE #12, CALLE #5', 'LOTE #12, CALLE #5'],
+    ]);
+});
+
+test('ocultarDocumentos cambia por ******** el RUC 10, 15 y 17 escrito con guiones ("10-12345678-9") en todo resumen y en el documento de RADA; el RUC 20 queda en cualquier forma', () => {
+    comprobarTextos([
+        ['A FAVOR DE LUIS DIAZ, CON RUC N° 10-12345678-9, EL USO', 'A FAVOR DE LUIS DIAZ, CON RUC N° ********, EL USO'],
+        ['RUC: 15-12345678-9/RUC: 17-12345678-9', 'RUC: ********/RUC: ********'],
+        ['CON RUC N° 10-123456789 Y RUC N° 1712345678-9.', 'CON RUC N° ******** Y RUC N° ********.'],
+        // Quedan igual: el RUC de una empresa, con guiones o sin ellos, y los códigos con guiones que no son un RUC.
+        ['A FAVOR DE MINERA S.A.C., CON RUC N° 20-12345678-9', 'A FAVOR DE MINERA S.A.C., CON RUC N° 20-12345678-9'],
+        ['CON DNI N° 12345678 Y 20-12345678-9', 'CON DNI N° ******** Y 20-12345678-9'],
+        ['RD N° 10-2021-ANA-AAA.MDD DEL 15-03-2019', 'RD N° 10-2021-ANA-AAA.MDD DEL 15-03-2019'],
+    ]);
+    const documentos = [
+        ['RUC: 10-12345678-9', 'RUC: ********'],
+        ['RUC: 15-12345678-9/RUC: 17-12345678-9', 'RUC: ********/RUC: ********'],
+        // El RUC de una empresa queda entero: sus 8 dígitos del medio no son un DNI.
+        ['RUC: 20-12345678-9', 'RUC: 20-12345678-9'],
+        ['DNI: 12345678/RUC: 20-12345678-9', 'DNI: ********/RUC: 20-12345678-9'],
+    ];
+    const entrada = coleccion(documentos.map(([documento], i) => rada(i + 1, documento)));
+    const oculta = ocultarDocumentos(entrada);
+    const esperada = coleccion(documentos.map(([, documento], i) => rada(i + 1, documento)));
+    // Como texto, para comparar también el orden de las claves y la geometría.
+    assert.equal(JSON.stringify(oculta), JSON.stringify(esperada));
+    assert.equal(JSON.stringify(ocultarDocumentos(oculta)), JSON.stringify(oculta), 'aplicarla dos veces da lo mismo');
+});

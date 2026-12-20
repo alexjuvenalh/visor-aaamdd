@@ -205,6 +205,13 @@ Review details live in Engram topics visor/security-review-2026-12, visor/reliab
   - Tests: 220/220.
   - The app hash equals version.json for all 4 published layers (no BOM, no CR/LF).
   - Follow-up: a published file with a BOM would be re-downloaded on every start.
+- L11: Phase 3 was reviewed and published.
+  - Six native reviews approved: rename, privacy code as a synthetic candidate without the data files (the data commits exceeded the lens budget), deps, PWA, release 2.0.0 and re-sign. A browser probe passed for install, offline use and the update (v1→v2, old cache deleted).
+  - The user said "Sí, publicá"; pushed a0218da..06b1cde.
+  - Follow-ups from the review advisories:
+    - T15 privacy: null CE/pasaporte/LE numero_documento in uso_temporal; mask every number in a DNI list ("DNI N° n1 y n2"); fix the privacidad-datos half-hidden rule conflict and the RUC 20 data-dependent assertion; make the regression predicate independent of the library.
+    - T16 PWA: unversioned same-origin assets network-first or revalidated with no-cache; a timeout race for navigations and data (rural connections); cache fallback on 5xx navigations; mark cached data and show a "datos guardados" notice offline.
+    - T17 release: verificar-release can compare against the TMP build (option or env); its key-leak guard covers keystore*.properties* and *-ANTERIOR.keystore; crear-llave-nueva.ps1 rejects non-ASCII, backslash or edge-space passwords and verifies the written properties with keytool; docs note tar 8 needs Node >= 22 and the glob deprecation warning.
 - L10: Phase 3 work up to 9c114e2 was independently verified with no blockers.
   - The user created the new neutral signing key (cert SHA-256 5123971d54e4a35f5c4da3070284e3e9ab4841a4bde1a11314c10bd464f54411, DN "CN=Alex Juvenal H, O=Proyecto personal, L=Madre de Dios, ST=Madre de Dios, C=PE", file android/app/visor-hidrico-mdd.keystore, alias visor-hidrico-mdd) and backed it up.
   - T14, pending: re-sign the 2.0.0 APK/AAB with the new key and update the fingerprint everywhere.
