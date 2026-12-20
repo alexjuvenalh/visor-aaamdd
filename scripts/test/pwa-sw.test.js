@@ -121,22 +121,62 @@ function enlazadas(html, base) {
         .map((u) => u.href);
 }
 
+// Un reloj falso para los setTimeout de los límites de tiempo: no corre solo, la
+// prueba decide cuándo vence cada espera con reloj.vencer(ms).
+function crearReloj() {
+    const temporizadores = [];
+    return {
+        setTimeout(fn, ms) {
+            const t = { fn, ms, activo: true };
+            temporizadores.push(t);
+            return t;
+        },
+        clearTimeout(t) {
+            if (t) t.activo = false;
+        },
+        activos: () => temporizadores.filter((t) => t.activo).map((t) => t.ms),
+        vencer(ms) {
+            for (const t of temporizadores.filter((x) => x.activo && x.ms === ms)) {
+                t.activo = false;
+                t.fn();
+            }
+        },
+    };
+}
+
 // Un sw.js recién cargado, con su red falsa y su Cache Storage vacía. red.archivos es
 // URL -> { cuerpo, estado, redirigida }; con red.disco, lo que no está ahí se lee del
-// repositorio; con red.sinConexion, todo pedido falla como sin internet.
+// repositorio; con red.sinConexion, todo pedido falla como sin internet. red.manuales
+// (Set de URL absolutas) deja esos pedidos esperando: red.liberar/red.fallar los resuelve.
 function nuevoSw({ disco = false } = {}) {
-    const red = { archivos: new Map(), disco, sinConexion: false, pedidos: [] };
+    const red = { archivos: new Map(), disco, sinConexion: false, pedidos: [], manuales: new Set(), enEspera: new Map() };
     const caches = new CachesFalsas();
     const llamadas = { skipWaiting: 0, claim: 0 };
     const oyentes = {};
+    const reloj = crearReloj();
 
-    async function fetchFalso(pedido, opciones) {
+    function fetchFalso(pedido, opciones) {
         const url = clave(pedido);
         red.pedidos.push({ url, cache: opciones && opciones.cache });
-        if (new URL(url).origin !== ORIGEN) throw new Error(`sw.js no debe pedir a otro sitio: ${url}`);
-        if (red.sinConexion) throw new TypeError('Failed to fetch');
-        return respuesta(red.archivos.get(url) || (red.disco && delDisco(url)) || { cuerpo: 'no existe', estado: 404 });
+        if (new URL(url).origin !== ORIGEN) return Promise.reject(new Error(`sw.js no debe pedir a otro sitio: ${url}`));
+        if (red.sinConexion) return Promise.reject(new TypeError('Failed to fetch'));
+        if (red.manuales.has(url)) {
+            return new Promise((resolve, reject) => red.enEspera.set(url, { resolve, reject }));
+        }
+        return Promise.resolve(respuesta(red.archivos.get(url) || (red.disco && delDisco(url)) || { cuerpo: 'no existe', estado: 404 }));
     }
+    red.liberar = (ruta, extra) => {
+        const url = absoluta(ruta);
+        const e = red.enEspera.get(url);
+        e.resolve(respuesta(extra !== undefined ? extra : (red.archivos.get(url) || { cuerpo: 'no existe', estado: 404 })));
+        red.enEspera.delete(url);
+    };
+    red.fallar = (ruta) => {
+        const url = absoluta(ruta);
+        const e = red.enEspera.get(url);
+        e.reject(new TypeError('Failed to fetch'));
+        red.enEspera.delete(url);
+    };
 
     const self = {
         location: new URL(URL_SW),
@@ -152,7 +192,10 @@ function nuevoSw({ disco = false } = {}) {
             },
         },
     };
-    const contexto = vm.createContext({ self, caches, fetch: fetchFalso, URL, console });
+    const contexto = vm.createContext({
+        self, caches, fetch: fetchFalso, URL, console, Response, Headers,
+        setTimeout: reloj.setTimeout, clearTimeout: reloj.clearTimeout,
+    });
     vm.runInContext(fs.readFileSync(path.join(RAIZ, 'sw.js'), 'utf8'), contexto, { filename: 'sw.js' });
 
     // install o activate: espera lo que sw.js pasó a waitUntil.
@@ -194,6 +237,7 @@ function nuevoSw({ disco = false } = {}) {
         red,
         caches,
         llamadas,
+        reloj,
         pedir,
         abrir,
         instalar: () => extensible('install'),
@@ -350,10 +394,34 @@ test('sin conexión, una página que nunca se abrió falla igual que sin service
     assert.deepEqual(sw.caches.urls(), []);
 });
 
-// --- css, js, jsmapa, leaflet e imágenes: la copia y, de fondo, la red ----------------
+test('páginas: si la red tarda más de 4 s, sirve la copia guardada mientras sigue esperando a la red de fondo', async () => {
+    const sw = nuevoSw();
+    sw.poner('/instalar.html', 'v1');
+    await sw.abrir('/instalar.html', { mode: 'navigate' });
+    sw.poner('/instalar.html', 'v2');
+    sw.red.manuales.add(absoluta('/instalar.html'));
+    const p = sw.pedir('/instalar.html', { mode: 'navigate' });
+    assert.deepEqual(sw.reloj.activos(), [4000]);
+    sw.reloj.vencer(4000);
+    const r = await p.respuesta;
+    assert.equal(await r.text(), 'v1', 'venció el límite: la copia guardada');
+    sw.red.liberar('/instalar.html');
+    await p.fondo;
+    assert.equal(await sw.caches.texto('/instalar.html'), 'v2', 'la red de fondo actualiza la copia');
+});
 
-test('css, js, jsmapa, leaflet e imágenes: la copia guardada al instante y, de fondo, la de la red para la próxima vez', async () => {
-    for (const ruta of ['/css/estilos.css?v=8', '/js/util.js?v=2', '/jsmapa/index.js?v=6', '/leaflet/leaflet.js', '/imagenes/favicon.png']) {
+test('páginas: una respuesta 5xx cae a la copia guardada si hay una, aunque la red conteste a tiempo', async () => {
+    const sw = nuevoSw();
+    sw.poner('/instalar.html', 'v1');
+    await sw.abrir('/instalar.html', { mode: 'navigate' });
+    sw.poner('/instalar.html', 'error del servidor', { estado: 503 });
+    assert.deepEqual(await sw.abrir('/instalar.html', { mode: 'navigate' }), { estado: 200, texto: 'v1' });
+});
+
+// --- css, js y jsmapa con ?v=: la copia y, de fondo, la red ---------------------------
+
+test('css, js y jsmapa con ?v=: la copia guardada al instante y, de fondo, la de la red (no-cache) para la próxima vez', async () => {
+    for (const ruta of ['/css/estilos.css?v=8', '/js/util.js?v=2', '/jsmapa/index.js?v=6']) {
         const sw = nuevoSw();
         sw.poner(ruta, 'v1');
         assert.equal((await sw.abrir(ruta)).texto, 'v1', `${ruta}: la primera vez, de la red`);
@@ -361,6 +429,7 @@ test('css, js, jsmapa, leaflet e imágenes: la copia guardada al instante y, de 
         assert.equal((await sw.abrir(ruta)).texto, 'v1', `${ruta}: la copia guardada`);
         assert.equal(await sw.caches.texto(ruta), 'v2', `${ruta}: actualizada de fondo`);
         assert.equal((await sw.abrir(ruta)).texto, 'v2', `${ruta}: la próxima vez, la nueva`);
+        assert.equal(sw.red.pedidos.every((p) => p.cache === 'no-cache'), true, `${ruta}: siempre no-cache`);
         sw.red.sinConexion = true;
         assert.equal((await sw.abrir(ruta)).texto, 'v2', `${ruta}: sin conexión`);
     }
@@ -376,6 +445,63 @@ test('un css o js con otro ?v= se pide a la red y reemplaza la copia de la versi
     // Sin conexión y sin esa versión exacta, la que haya del mismo archivo (mejor que nada).
     sw.red.sinConexion = true;
     assert.equal((await sw.abrir('/css/estilos.css?v=10')).texto, 'v9');
+});
+
+// --- leaflet/* e imágenes sin ?v=: primero la red, con límite de tiempo ---------------
+
+test('leaflet/* e imágenes sin ?v= (no cambian de nombre): con conexión siempre la red, nunca una copia vieja', async () => {
+    for (const ruta of ['/leaflet/leaflet.js', '/imagenes/favicon.png', '/js/coordenadas.js']) {
+        const sw = nuevoSw();
+        sw.poner(ruta, 'v1');
+        assert.equal((await sw.abrir(ruta)).texto, 'v1', `${ruta}: la primera vez, de la red`);
+        sw.poner(ruta, 'v2');
+        assert.equal((await sw.abrir(ruta)).texto, 'v2', `${ruta}: con conexión, siempre la de la red`);
+        assert.equal(await sw.caches.texto(ruta), 'v2', `${ruta}: se guarda igual, por si se corta la red`);
+    }
+});
+
+test('leaflet/* e imágenes sin ?v=: sin conexión, la última copia guardada; nunca abiertos fallan', async () => {
+    const sw = nuevoSw();
+    sw.poner('/leaflet/leaflet.js', 'v1');
+    await sw.abrir('/leaflet/leaflet.js');
+    sw.red.sinConexion = true;
+    assert.equal((await sw.abrir('/leaflet/leaflet.js')).texto, 'v1');
+    const nunca = sw.pedir('/leaflet/proj4.js');
+    assert.ok(nunca.atendido);
+    await assert.rejects(nunca.respuesta, TypeError);
+    await nunca.fondo;
+});
+
+test('leaflet/* e imágenes sin ?v=: si la red tarda más de 4 s, sirve la copia guardada y la red sigue de fondo', async () => {
+    const sw = nuevoSw();
+    const ruta = '/leaflet/leaflet.js';
+    sw.poner(ruta, 'v1');
+    await sw.abrir(ruta); // primera copia guardada
+    sw.poner(ruta, 'v2');
+    sw.red.manuales.add(absoluta(ruta));
+    const p = sw.pedir(ruta);
+    assert.deepEqual(sw.reloj.activos(), [4000]);
+    sw.reloj.vencer(4000);
+    assert.equal((await p.respuesta).status, 200);
+    assert.equal(await (await p.respuesta).text(), 'v1', 'venció el límite: la copia guardada');
+    sw.red.liberar(ruta); // la red sigue de fondo y actualiza la copia
+    await p.fondo;
+    assert.equal(await sw.caches.texto(ruta), 'v2');
+});
+
+test('leaflet/* e imágenes sin ?v=: si la red tarda y no hay copia guardada, sigue esperando a la red', async () => {
+    const sw = nuevoSw();
+    const ruta = '/leaflet/jszip.min.js';
+    sw.poner(ruta, 'v1');
+    sw.red.manuales.add(absoluta(ruta));
+    const p = sw.pedir(ruta);
+    sw.reloj.vencer(4000);
+    await new Promise((r) => setImmediate(r));
+    assert.ok(sw.red.enEspera.has(absoluta(ruta)), 'sin copia, sigue esperando a la red (no entrega error por el límite)');
+    sw.red.liberar(ruta);
+    const r = await p.respuesta;
+    assert.equal(await r.text(), 'v1');
+    await p.fondo;
 });
 
 // --- Datos: primero la red -----------------------------------------------------------
@@ -404,6 +530,56 @@ test('datos: sin conexión, la última copia de las capas que se abrieron; las q
     assert.ok(nunca.atendido);
     await assert.rejects(nunca.respuesta, TypeError);
     await nunca.fondo;
+});
+
+test('datos servidos desde la caché (sin conexión) llevan X-Visor-Origen: cache; los de la red, no', async () => {
+    const sw = nuevoSw();
+    const ruta = '/visor/geojson/uso_temporal.json';
+    sw.poner(ruta, '{"uso":1}');
+    const p1 = sw.pedir(ruta);
+    const r1 = await p1.respuesta;
+    await p1.fondo;
+    assert.equal(r1.headers.get('X-Visor-Origen'), null, 'de la red: sin el encabezado');
+
+    sw.red.sinConexion = true;
+    const p2 = sw.pedir(ruta);
+    const r2 = await p2.respuesta;
+    await p2.fondo;
+    assert.equal(r2.headers.get('X-Visor-Origen'), 'cache');
+    assert.equal(await r2.text(), '{"uso":1}');
+});
+
+test('datos: si la red tarda más de 8 s, sirve la copia guardada marcada X-Visor-Origen: cache y sigue de fondo', async () => {
+    const sw = nuevoSw();
+    const ruta = '/visor/geojson/uso_temporal.json';
+    sw.poner(ruta, '{"uso":1}');
+    await sw.abrir(ruta);
+    sw.poner(ruta, '{"uso":2}');
+    sw.red.manuales.add(absoluta(ruta));
+    const p = sw.pedir(ruta);
+    assert.deepEqual(sw.reloj.activos(), [8000]);
+    sw.reloj.vencer(8000);
+    const r = await p.respuesta;
+    assert.equal(r.headers.get('X-Visor-Origen'), 'cache');
+    assert.equal(await r.text(), '{"uso":1}');
+    sw.red.liberar(ruta);
+    await p.fondo;
+    assert.equal(await sw.caches.texto(ruta), '{"uso":2}', 'la red de fondo igual actualiza la copia');
+});
+
+test('datos: si la red tarda y la capa nunca se abrió (sin copia), sigue esperando a la red', async () => {
+    const sw = nuevoSw();
+    const ruta = '/visor/geojson/rada_fuente.json';
+    sw.poner(ruta, '{"rada":1}');
+    sw.red.manuales.add(absoluta(ruta));
+    const p = sw.pedir(ruta);
+    sw.reloj.vencer(8000);
+    await new Promise((r) => setImmediate(r));
+    assert.ok(sw.red.enEspera.has(absoluta(ruta)));
+    sw.red.liberar(ruta);
+    const r = await p.respuesta;
+    assert.equal(await r.text(), '{"rada":1}');
+    assert.equal(r.headers.get('X-Visor-Origen'), null, 'llegó de la red, no de la caché');
 });
 
 // --- Respuestas que no se guardan --------------------------------------------------------

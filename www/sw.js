@@ -1,14 +1,24 @@
 /* sw.js: service worker de la web instalable (PWA) de Visor Hídrico MDD.
  *
  * js/pwa.js lo registra solo en la web, nunca dentro de la app Android (Capacitor).
- * Está pensado para no dejar contenido viejo pegado en el navegador:
- * - Páginas (navegación), index.html y el manifiesto: primero la red; sin conexión,
- *   la última copia. Con conexión siempre llega lo publicado.
- * - css/, js/, jsmapa/, leaflet/ e imagenes/: la copia guardada al instante y, de
- *   fondo, la de la red para la próxima vez (stale-while-revalidate). index.html los
- *   pide con ?v=N: al subir N se piden de nuevo y queda solo la copia nueva.
- * - Datos (visor/geojson/*.json): primero la red, revalidando con el servidor
- *   (no-cache); sin conexión, la última copia. Solo se guardan las capas que se
+ * Está pensado para no dejar contenido viejo pegado en el navegador (ni en él, ni en
+ * la caché HTTP del propio navegador):
+ * - Páginas (navegación), index.html y el manifiesto: primero la red, con un límite de
+ *   TIEMPO_PAGINA_MS; si vence y hay copia guardada, se usa esa mientras sigue
+ *   esperando a la red de fondo; si no hay copia, sigue esperando a la red. Sin
+ *   conexión, la última copia. Una respuesta 5xx también cae a la copia guardada, si
+ *   hay una. Con conexión siempre llega lo publicado.
+ * - css/, js/, jsmapa/, leaflet/ e imagenes/ con ?v= (versionados): la copia guardada
+ *   al instante y, de fondo, la de la red (no-cache) para la próxima vez
+ *   (stale-while-revalidate). index.html los pide con ?v=N: al subir N se piden de
+ *   nuevo y queda solo la copia nueva.
+ * - Los mismos tipos de archivo SIN ?v= (por ejemplo leaflet/*.js, que no cambian de
+ *   nombre): primero la red, con un límite de TIEMPO_ESTATICO_MS y la misma caída a la
+ *   copia guardada que las páginas (sin el caso 5xx).
+ * - Datos (visor/geojson/*.json): primero la red (no-cache), con un límite de
+ *   TIEMPO_DATOS_MS y la misma caída a la copia guardada. Una respuesta servida desde
+ *   la caché lleva el encabezado X-Visor-Origen: cache, que js/cargar-datos.js usa
+ *   para avisar "datos guardados" en la web. Solo se guardan las capas que se
  *   abrieron: los datos no se bajan por adelantado.
  * - Nunca atiende pedidos a otros sitios (mapas de Google, GitHub, ana.gob.pe), la
  *   APK (apk/) ni pedidos que no son GET, y no guarda respuestas que no son 200.
@@ -20,7 +30,7 @@
  */
 'use strict';
 
-const VERSION = 1;
+const VERSION = 2;
 const PREFIJO = 'visor-pwa-';
 const CACHE = PREFIJO + 'v' + VERSION;
 
@@ -45,15 +55,23 @@ function rutaEnElSitio(url) {
     return url.pathname.slice(BASE.pathname.length);
 }
 
-// 'pagina', 'estatico', 'datos' o null: con null el navegador lo pide como siempre,
-// sin pasar por la caché.
+// Tiempos máximos de espera a la red antes de resolver con la copia guardada (si hay)
+// y, si no hay, seguir esperando a la red: nunca se entrega un error solo por tardar.
+const TIEMPO_PAGINA_MS = 4000;
+const TIEMPO_DATOS_MS = 8000;
+const TIEMPO_ESTATICO_MS = 4000;
+
+// 'pagina', 'estatico-version' (?v=, stale-while-revalidate), 'estatico-red' (sin ?v=,
+// primero la red con límite), 'datos' o null: con null el navegador lo pide como
+// siempre, sin pasar por la caché.
 function estrategia(request) {
     if (request.method !== 'GET') return null;
-    const ruta = rutaEnElSitio(new URL(request.url));
+    const url = new URL(request.url);
+    const ruta = rutaEnElSitio(url);
     if (ruta === null || APK.test(ruta)) return null;
     if (request.mode === 'navigate' || PAGINAS.indexOf(ruta) !== -1) return 'pagina';
     if (DATOS.test(ruta)) return 'datos';
-    if (ESTATICOS.test(ruta)) return 'estatico';
+    if (ESTATICOS.test(ruta)) return url.searchParams.has('v') ? 'estatico-version' : 'estatico-red';
     return null;
 }
 
@@ -102,23 +120,67 @@ function deLaRed(request, opciones) {
     return { red: red, guardado: guardado };
 }
 
-function conRespaldo(request, error) {
+// Copia guardada, marcada (si se pide) con X-Visor-Origen: cache para que
+// js/cargar-datos.js sepa que no son datos frescos.
+function conRespaldo(request, error, marcar) {
     return copiaDeRespaldo(request).then(function (copia) {
-        if (copia) return copia;
-        throw error;
+        if (!copia) throw error;
+        return marcar ? marcarOrigenCache(copia) : copia;
     });
 }
 
-// Primero la red; si no hay conexión, la copia guardada.
-function redPrimero(request, opciones) {
+// Agrega el encabezado X-Visor-Origen: cache a una respuesta guardada (datos servidos
+// sin red o por vencimiento del límite de tiempo).
+function marcarOrigenCache(respuesta) {
+    return respuesta.clone().arrayBuffer().then(function (cuerpo) {
+        const headers = new Headers(respuesta.headers);
+        headers.set('X-Visor-Origen', 'cache');
+        return new Response(cuerpo, { status: respuesta.status, statusText: respuesta.statusText, headers: headers });
+    });
+}
+
+// Una respuesta 5xx de navegación cae a la copia guardada, si hay una (zonas rurales:
+// mejor lo viejo conocido que una página de error del servidor).
+function conFallback5xx(request, red) {
+    return red.then(function (r) {
+        if (r.status < 500) return r;
+        return copiaDeRespaldo(request).then(function (copia) { return copia || r; });
+    });
+}
+
+// Marca interna de que venció el límite de tiempo (nunca sale de este archivo).
+const LIMITE = Symbol('limite');
+
+// Primero la red, contra un límite de tiempo (conexiones rurales lentas): si la red
+// tarda más de `ms`, se resuelve con la copia guardada si hay una; si no hay, se sigue
+// esperando a la red (nunca se entrega un error solo por tardar). Sin conexión (o si la
+// red termina fallando), la copia guardada; si tampoco hay, el error de red tal cual.
+// `con5xx` hace caer una respuesta 5xx a la copia guardada (solo páginas); `marcarCache`
+// agrega X-Visor-Origen: cache a lo que se sirva desde la caché (solo datos).
+function redConLimite(request, ms, opciones, con5xx, marcarCache) {
     const pedido = deLaRed(request, opciones);
-    const respuesta = pedido.red.catch(function (error) { return conRespaldo(request, error); });
+    const red = con5xx ? conFallback5xx(request, pedido.red) : pedido.red;
+    let reloj;
+    const limite = new Promise(function (resolve) {
+        reloj = setTimeout(function () { resolve(LIMITE); }, ms);
+    });
+    const respuesta = Promise.race([red, limite])
+        .then(function (resultado) {
+            clearTimeout(reloj);
+            if (resultado !== LIMITE) return resultado;
+            return copiaDeRespaldo(request).then(function (copia) {
+                if (!copia) return red; // sin copia: se sigue esperando a la red
+                return marcarCache ? marcarOrigenCache(copia) : copia;
+            });
+        })
+        .catch(function (error) { return conRespaldo(request, error, marcarCache); });
     return { respuesta: respuesta, fondo: pedido.guardado };
 }
 
-// La copia guardada al instante y, de fondo, la de la red para la próxima vez.
+// La copia guardada al instante y, de fondo, la de la red (no-cache, sin pasar por la
+// caché HTTP del navegador) para la próxima vez.
 function copiaYRed(request) {
-    const pedido = deLaRed(request);
+    const pedido = deLaRed(request, { cache: 'no-cache' });
     const respuesta = copiaExacta(request).then(function (copia) {
         return copia || pedido.red.catch(function (error) { return conRespaldo(request, error); });
     });
@@ -172,9 +234,16 @@ self.addEventListener('activate', function (event) {
 self.addEventListener('fetch', function (event) {
     const tipo = estrategia(event.request);
     if (!tipo) return;
-    const manejo = tipo === 'estatico'
-        ? copiaYRed(event.request)
-        : redPrimero(event.request, tipo === 'datos' ? { cache: 'no-cache' } : undefined);
+    let manejo;
+    if (tipo === 'estatico-version') {
+        manejo = copiaYRed(event.request);
+    } else if (tipo === 'estatico-red') {
+        manejo = redConLimite(event.request, TIEMPO_ESTATICO_MS, undefined, false, false);
+    } else if (tipo === 'pagina') {
+        manejo = redConLimite(event.request, TIEMPO_PAGINA_MS, undefined, true, false);
+    } else { // 'datos'
+        manejo = redConLimite(event.request, TIEMPO_DATOS_MS, { cache: 'no-cache' }, false, true);
+    }
     event.respondWith(manejo.respuesta);
     event.waitUntil(manejo.fondo);
 });

@@ -161,24 +161,25 @@ function botonCon(el, texto) {
 // --- Red, relojes y Cache Storage falsos -------------------------------------
 
 // Un texto o unos bytes (Buffer) se sirven tal cual; un objeto, en JSON.
-function respuesta(cuerpo) {
-    if (cuerpo === undefined) return new Response('No encontrado', { status: 404 });
+function respuesta(cuerpo, headers) {
+    if (cuerpo === undefined) return new Response('No encontrado', { status: 404, headers });
     const tal = typeof cuerpo === 'string' || cuerpo instanceof Uint8Array;
-    return new Response(tal ? cuerpo : JSON.stringify(cuerpo), { status: 200 });
+    return new Response(tal ? cuerpo : JSON.stringify(cuerpo), { status: 200, headers });
 }
 
 // fetch falso. Lo que no está en rutas responde 404; las urls de `fallan` no responden
 // (error de red) y las de `manuales` esperan a que la prueba las libere o a que su
-// AbortController las corte.
-function crearRed(rutas, fallan, manuales) {
-    const red = { rutas, fallan: new Set(fallan), manuales: new Set(manuales), enEspera: new Map(), pedidos: [], opciones: {} };
+// AbortController las corte. `encabezados` (url -> objeto de cabeceras) simula lo que
+// sw.js agrega, como X-Visor-Origen: cache.
+function crearRed(rutas, fallan, manuales, encabezados = {}) {
+    const red = { rutas, fallan: new Set(fallan), manuales: new Set(manuales), encabezados, enEspera: new Map(), pedidos: [], opciones: {} };
     red.fetch = (url, opciones = {}) => {
         red.pedidos.push(url);
         red.opciones[url] = opciones;
         if (red.fallan.has(url)) return Promise.reject(new TypeError('Failed to fetch'));
-        if (!red.manuales.has(url)) return Promise.resolve(respuesta(red.rutas[url]));
+        if (!red.manuales.has(url)) return Promise.resolve(respuesta(red.rutas[url], red.encabezados[url]));
         return new Promise((resolver, rechazar) => {
-            red.enEspera.set(url, (cuerpo) => resolver(respuesta(cuerpo)));
+            red.enEspera.set(url, (cuerpo) => resolver(respuesta(cuerpo, red.encabezados[url])));
             if (opciones.signal) {
                 opciones.signal.addEventListener('abort', () => rechazar(new DOMException('Cortado', 'AbortError')));
             }
@@ -242,6 +243,7 @@ function crearEntorno({
     rutas = {},
     fallan = [],
     manuales = [],
+    encabezados = {},
     almacen = new Map(),
     confirmar = () => true,
     cripto = crypto.webcrypto, // null: sin crypto; {}: crypto sin subtle
@@ -249,7 +251,7 @@ function crearEntorno({
     const doc = crearDocumento();
     const divMapa = doc.body.appendChild(doc.createElement('div'));
     divMapa.id = 'map';
-    const red = crearRed({ ...rutasLocales(), ...rutas }, fallan, manuales);
+    const red = crearRed({ ...rutasLocales(), ...rutas }, fallan, manuales, encabezados);
     const relojes = crearRelojes();
     const caches = crearCaches(almacen);
     const eventos = new EventTarget();
@@ -312,6 +314,10 @@ async function calma() {
 
 function aviso(e) {
     return e.doc.getElementById('aviso-carga-datos');
+}
+
+function avisoCache(e) {
+    return e.doc.getElementById('aviso-datos-cache');
 }
 
 const FIN_AVISO = '. El mapa funciona con las demás capas. Revisa tu conexión y toca Reintentar.';
@@ -417,6 +423,50 @@ test('Web: Datos.cargar con un nombre desconocido resuelve vacía sin pedir nada
     assert.deepEqual(plano(await e.s.Datos.cargar('rada_por_fuente')), { type: 'FeatureCollection', features: [] });
     assert.equal(e.s.Datos.cargado('rada_por_fuente'), false);
     assert.equal(e.red.pedidos.length, antes);
+    assert.equal(aviso(e), null);
+});
+
+// --- Web: aviso "Sin conexión" cuando sw.js sirve una capa desde su caché --------------
+
+test('Web: una capa principal servida desde la caché de sw.js (X-Visor-Origen: cache) muestra el aviso "Sin conexión" y se cierra con Cerrar', async () => {
+    const e = await arrancarWeb({ encabezados: { [local('faja_hito')]: { 'X-Visor-Origen': 'cache' } } });
+    const capa = await e.s.Datos.cargar('faja_hito');
+    assert.equal(capa.features.length, 5, 'la capa igual carga: son datos viejos, no una falla');
+    assert.equal(e.s.Datos.cargado('faja_hito'), true);
+    const caja = avisoCache(e);
+    assert.ok(caja, 'se muestra el aviso de datos guardados');
+    assert.equal(caja.children[0].textContent, 'Sin conexión: se muestran los datos guardados de Hitos Faja');
+    assert.equal(aviso(e), null, 'no es el aviso de falla: no hay botón Reintentar');
+    assert.ok(!botonCon(caja, 'Reintentar'));
+    const cerrar = botonCon(caja, 'Cerrar');
+    assert.ok(cerrar);
+    cerrar.click();
+    assert.equal(avisoCache(e), null);
+});
+
+test('Web: una respuesta de la red sin X-Visor-Origen (datos frescos) no muestra el aviso de datos guardados', async () => {
+    const e = await arrancarWeb();
+    await e.s.Datos.cargar('faja_hito');
+    assert.equal(avisoCache(e), null);
+});
+
+test('Web: dos capas principales desde la caché se nombran juntas en un solo aviso', async () => {
+    const e = await arrancarWeb({
+        encabezados: {
+            [local('faja_hito')]: { 'X-Visor-Origen': 'cache' },
+            [local('faja_poligono')]: { 'X-Visor-Origen': 'cache' },
+        },
+    });
+    await e.s.Datos.cargar('faja_hito');
+    await e.s.Datos.cargar('faja_poligono');
+    assert.equal(avisoCache(e).children[0].textContent, 'Sin conexión: se muestran los datos guardados de Faja Marginal, Hitos Faja');
+});
+
+test('App: el encabezado X-Visor-Origen: cache no muestra ningún aviso (el aviso de datos guardados es solo web)', async () => {
+    const e = crearEntorno({ app: true, encabezados: { [local('faja_hito')]: { 'X-Visor-Origen': 'cache' } } });
+    const capa = await e.s.Datos.cargar('faja_hito');
+    assert.equal(capa.features.length, 5);
+    assert.equal(avisoCache(e), null);
     assert.equal(aviso(e), null);
 });
 

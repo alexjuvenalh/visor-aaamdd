@@ -88,6 +88,21 @@
         });
     }
 
+    // Pide una capa principal del mismo sitio (web) o de la APK. En la web, sw.js marca con
+    // X-Visor-Origen: cache lo que sirve sin conexión o porque la red tardó demasiado: eso
+    // dispara el aviso "Sin conexión" (nunca en la app, que no usa sw.js).
+    function pedirColeccionPrimaria(file) {
+        return fetch(file.url).then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            var deCache = !esApp() && r.headers.get('X-Visor-Origen') === 'cache';
+            return r.json().then(function (datos) {
+                if (!esColeccion(datos)) throw new Error('no es una FeatureCollection');
+                if (deCache) avisarDatosDeCache(file); else quitarCapaDeCache(file);
+                return datos;
+            });
+        });
+    }
+
     // Texto de una url con límite de tiempo: pasados `ms`, el AbortController corta el
     // pedido, también si ya está bajando el contenido.
     function pedirTextoConLimite(url, ms) {
@@ -182,7 +197,7 @@
         var guardada = esApp() ? leerCopiaGuardada(file) : Promise.resolve(null);
         return guardada.then(function (datos) {
             if (datos) return { datos: datos, origen: 'la actualización guardada' };
-            return pedirColeccion(file.url).then(function (d) {
+            return pedirColeccionPrimaria(file).then(function (d) {
                 return { datos: d, origen: file.url };
             });
         });
@@ -316,6 +331,63 @@
         if (reintentosEnCurso > 0 || !document.getElementById(AVISO_CARGA_ID)) return;
         if (fallidas.length > 0) mostrarAvisoCarga(fallidas.slice(), avisoDeFalla(fallidas));
         else quitarAvisoCarga();
+    }
+
+    // === AVISO "SIN CONEXIÓN": DATOS SERVIDOS DESDE LA CACHÉ DEL SERVICE WORKER (WEB) ===
+    // Igual de chico y descartable que el de arriba, pero sin Reintentar: la capa ya
+    // cargó (con datos viejos); no hace falta volver a pedirla.
+    var AVISO_CACHE_ID = 'aviso-datos-cache';
+    var capasDeCache = [];  // principales cuyo último dato cargado vino de la caché, sin conexión
+
+    function quitarAvisoDatosCache() {
+        var aviso = document.getElementById(AVISO_CACHE_ID);
+        if (aviso && aviso.parentNode) aviso.parentNode.removeChild(aviso);
+    }
+
+    function mostrarAvisoDatosCache() {
+        quitarAvisoDatosCache();
+
+        var aviso = document.createElement('div');
+        aviso.id = AVISO_CACHE_ID;
+        aviso.setAttribute('role', 'status');
+        aviso.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:10000;' +
+            'width:max-content;max-width:90%;box-sizing:border-box;padding:10px 14px;border-radius:6px;' +
+            'background:#fff3cd;color:#664d03;border:1px solid #ffc107;box-shadow:0 2px 8px rgba(0,0,0,0.3);' +
+            'font-family:sans-serif;font-size:14px;text-align:center;';
+
+        var mensaje = document.createElement('div');
+        mensaje.style.cssText = 'margin-bottom:8px;';
+        mensaje.textContent = 'Sin conexión: se muestran los datos guardados de ' + nombresDeCapas(capasDeCache);
+
+        var cerrar = document.createElement('button');
+        cerrar.type = 'button';
+        cerrar.textContent = 'Cerrar';
+        cerrar.style.cssText = 'padding:6px 10px;border:1px solid #664d03;border-radius:4px;background:transparent;color:#664d03;cursor:pointer;';
+        cerrar.addEventListener('click', quitarAvisoDatosCache);
+
+        aviso.appendChild(mensaje);
+        aviso.appendChild(cerrar);
+        document.body.appendChild(aviso);
+    }
+
+    // Una capa se sirvió desde la caché (sin conexión, o la red tardó demasiado): se suma
+    // al aviso, que nombra todas las que están así.
+    function avisarDatosDeCache(file) {
+        if (capasDeCache.indexOf(file) < 0) {
+            capasDeCache.push(file);
+            capasDeCache.sort(function (a, b) { return PRIMARY_FILES.indexOf(a) - PRIMARY_FILES.indexOf(b); });
+        }
+        mostrarAvisoDatosCache();
+    }
+
+    // Una capa que estaba en el aviso ahora llegó fresca de la red: sale del aviso, que se
+    // quita si ya no queda ninguna.
+    function quitarCapaDeCache(file) {
+        var i = capasDeCache.indexOf(file);
+        if (i < 0) return;
+        capasDeCache.splice(i, 1);
+        if (capasDeCache.length > 0) mostrarAvisoDatosCache();
+        else quitarAvisoDatosCache();
     }
 
     // Vuelve a pedir solo las capas que fallaron. Si cargan, recarga el visor para que el
